@@ -27,7 +27,18 @@ File: [`compose.staging.yaml`](../compose.staging.yaml), [`compose.staging.tunne
 | Batas memori | - | db 768 MB, app 512 MB |
 
 `deploy-staging.ps1` menolak berjalan bila alamat atau rahasia staging sama dengan produksi.
-**Jangan pernah `docker compose down -v` pada staging** (menghapus salinan data).
+**Jangan pernah `docker compose down -v` pada staging** (menghapus salinan data). Container `db` dan `app` memakai
+`restart: unless-stopped` agar ikut hidup lagi setelah engine Docker di-restart.
+
+## Mesin Docker: Docker Desktop atau WSL
+
+Skrip memilih engine secara otomatis: Docker di Windows (Docker Desktop) bila tersambung, kalau tidak engine di dalam
+WSL (`wsl -d Ubuntu-24.04 -e docker ...`, dengan folder repo diakses lewat `/mnt/d/...`). Di mode WSL, file dump
+sementara disimpan di `/tmp` distro dan dihapus setelah selesai.
+
+- Paksa pilihan dengan `$env:STAGING_DOCKER = 'windows'` atau `'wsl'`.
+- Ganti distro WSL dengan `$env:STAGING_WSL_DISTRO = '<nama distro>'` (bawaan `Ubuntu-24.04`).
+- Container yang dibuat dari mesin lain akan dibuat ulang saat `deploy-staging.ps1` (volume data tetap).
 
 ## Perintah
 

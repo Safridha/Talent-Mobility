@@ -17,7 +17,15 @@ import uuid
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Tumpukan tes terisolasi (diatur oleh scripts/staging-test.ps1): proyek, port, dan DB sendiri; tidak ada tunnel.
 PROJECT = os.environ.get('STAGING_PROJECT', '')
-COMPOSE = ['docker', 'compose'] + (['-p', PROJECT] if PROJECT else []) + ['-f', str(ROOT / 'compose.staging.yaml'), '--env-file', str(ROOT / '.env.staging')]
+WSL_DISTRO = os.environ.get('STAGING_WSL_DISTRO')  # diatur scripts/staging/common.ps1 bila engine Docker ada di WSL
+WSL_ROOT = os.environ.get('STAGING_WSL_ROOT')
+if WSL_DISTRO and WSL_ROOT:
+    DOCKER = ['wsl.exe', '-d', WSL_DISTRO, '--cd', WSL_ROOT, '-e', 'docker']
+    COMPOSE_FILES = ['-f', 'compose.staging.yaml', '--env-file', '.env.staging']  # relatif terhadap --cd
+else:
+    DOCKER = ['docker']
+    COMPOSE_FILES = ['-f', str(ROOT / 'compose.staging.yaml'), '--env-file', str(ROOT / '.env.staging')]
+COMPOSE = DOCKER + ['compose'] + (['-p', PROJECT] if PROJECT else []) + COMPOSE_FILES
 DUMMY_TURNSTILE_TOKEN = 'XXXX.DUMMY.TOKEN.XXXX'  # diterima oleh secret uji Cloudflare
 
 

@@ -17,6 +17,9 @@ services:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Jalankan scripts/deploy-staging.ps1 agar .env.staging dibuat}"
     volumes:
       - staging-data:/var/lib/postgresql/data
+    # Wajib: tanpa ini DB tetap mati setelah engine Docker di-restart, dan aplikasi staging (yang punya
+    # restart policy) crash berulang karena tidak menemukan host `db`.
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U staging -d staging"]
       interval: 3s

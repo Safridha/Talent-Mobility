@@ -6,7 +6,7 @@
 # dibuat ulang dari dump, lalu scripts/staging/sanitize.sql memasang kata sandi uji (ADMIN_PASSWORD di
 # .env.staging) ke SEMUA akun dan mengosongkan sesi, kunci idempotensi, dan langganan push.
 # Dengan begitu kata sandi asli pelamar/admin tidak pernah ada di staging.
-# Dump sementara (berisi data pribadi) dihapus dari host dan container setelah selesai.
+# Dump sementara (berisi data pribadi) dihapus dari host/WSL dan container setelah selesai.
 # Catatan: PowerShell 5.1 membuang tanda kutip ganda di dalam argumen perintah native, jadi perintah
 # `sh -c` di bawah sengaja tanpa kutip ganda dan SQL yang butuh kutip ada di scripts/staging/*.sql.
 param([switch]$Yes)
@@ -14,7 +14,7 @@ param([switch]$Yes)
 
 if (-not (Test-Path $envFile)) { throw '.env.staging belum ada. Jalankan .\scripts\deploy-staging.ps1 dulu.' }
 foreach ($name in @($prodDb, $stagingDb)) {
-  $state = & docker inspect -f '{{.State.Running}}' $name 2>$null
+  $state = ((Invoke-DockerRaw inspect -f '{{.State.Running}}' $name 2>$null) | Out-String).Trim()
   if ($state -ne 'true') { throw "Container $name tidak berjalan." }
 }
 if ($prodDb -eq $stagingDb) { throw 'Sumber dan tujuan tidak boleh sama.' }
@@ -22,7 +22,7 @@ if ($prodDb -eq $stagingDb) { throw 'Sumber dan tujuan tidak boleh sama.' }
 $adminEmail = Get-EnvValue $envFile 'ADMIN_EMAIL'
 # Hash kata sandi uji diambil dari akun admin staging (dibuat aplikasi saat start), supaya tidak perlu
 # menghitung argon2 di luar aplikasi dan aplikasi tidak perlu hidup selama data asli ada di DB.
-$hash = (& docker @compose exec -T db psql -U staging -d staging -t -A -c "SELECT password_hash FROM admins WHERE email = '$adminEmail'").Trim()
+$hash = ((Invoke-DockerRaw @compose exec -T db psql -U staging -d staging -t -A -c "SELECT password_hash FROM admins WHERE email = '$adminEmail'") | Out-String).Trim()
 if (-not $hash) { throw 'Akun admin staging belum ada. Jalankan .\scripts\deploy-staging.ps1 dulu.' }
 
 if (-not $Yes) {
@@ -32,12 +32,12 @@ if (-not $Yes) {
 
 $stamp = Get-Date -Format 'yyyyMMddHHmmss'
 $remote = "/tmp/staging-refresh-$stamp.dump"
-$local = Join-Path ([System.IO.Path]::GetTempPath()) "staging-refresh-$stamp.dump"
+$local = New-TempDumpPath $stamp
 try {
   Write-Host '==> Dump database produksi (baca-saja)' -ForegroundColor Cyan
   Invoke-Docker exec $prodDb sh -c ('pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc --no-owner --no-privileges -f ' + $remote)
   Invoke-Docker cp "${prodDb}:$remote" $local
-  & docker exec $prodDb rm -f $remote
+  Invoke-DockerRaw exec $prodDb rm -f $remote
 
   Write-Host '==> Timpa database staging (aplikasi staging dihentikan sementara)' -ForegroundColor Cyan
   Invoke-Docker @compose stop app
@@ -58,6 +58,6 @@ try {
   Write-Host "Selesai. Staging berisi salinan produksi; masuk dengan akun yang sama dan kata sandi ADMIN_PASSWORD dari .env.staging." -ForegroundColor Green
 }
 finally {
-  if (Test-Path $local) { Remove-Item $local -Force }
-  & docker @compose exec -T db rm -f /tmp/staging-refresh.dump /tmp/staging-sanitize.sql 2>$null
+  Remove-TempFile $local
+  Invoke-DockerRaw @compose exec -T db rm -f /tmp/staging-refresh.dump /tmp/staging-sanitize.sql 2>$null
 }

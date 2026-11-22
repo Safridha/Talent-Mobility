@@ -13,6 +13,38 @@ $compose = @('compose', '-f', 'compose.staging.yaml', '-f', 'compose.staging.tun
 $testProject = 'talent-mobility-staging-test'
 $composeTest = @('compose', '-p', $testProject, '-f', 'compose.staging.yaml', '--env-file', '.env.staging')
 
+# --- Mesin Docker --------------------------------------------------------------------------------
+# Otomatis memilih: Docker di Windows (Docker Desktop) bila tersambung, kalau tidak engine di dalam WSL.
+# Paksa dengan STAGING_DOCKER=windows|wsl; ganti distro WSL dengan STAGING_WSL_DISTRO (bawaan Ubuntu-24.04).
+$wslDistro = if ($env:STAGING_WSL_DISTRO) { $env:STAGING_WSL_DISTRO } else { 'Ubuntu-24.04' }
+
+function Test-DockerWindows {
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & docker version --format '{{.Server.Version}}' *> $null
+    return ($LASTEXITCODE -eq 0)
+  } catch { return $false } finally { $ErrorActionPreference = $previous }
+}
+
+$dockerMode = $env:STAGING_DOCKER
+if (-not $dockerMode) { $dockerMode = if (Test-DockerWindows) { 'windows' } else { 'wsl' } }
+$wslRoot = $null
+if ($dockerMode -eq 'wsl') {
+  # -e (tanpa shell) agar tanda $ dan kutip tidak diubah; wslpath mengubah D:\... menjadi /mnt/d/...
+  $wslRoot = ((& wsl.exe -d $wslDistro -e wslpath -a $root) | Out-String).Trim()
+  if (-not $wslRoot) { throw "Tidak bisa memakai WSL ($wslDistro). Jalankan Docker Desktop atau atur STAGING_WSL_DISTRO." }
+  # Variabel ini ikut ke proses WSL: dipakai interpolasi compose pada tumpukan tes (port 8011).
+  $env:WSLENV = ((@($env:WSLENV, 'STAGING_PORT', 'STAGING_PUBLIC_URL') | Where-Object { $_ }) -join ':')
+  # Dibaca scripts/staging/flow_test.py agar perintah docker-nya juga lewat WSL.
+  $env:STAGING_WSL_DISTRO = $wslDistro
+  $env:STAGING_WSL_ROOT = $wslRoot
+  Write-Host "Mesin Docker: WSL ($wslDistro)" -ForegroundColor DarkGray
+} else {
+  $env:STAGING_WSL_DISTRO = $null
+  $env:STAGING_WSL_ROOT = $null
+}
+
 function New-Secret([int]$Length) {
   $bytes = New-Object byte[] ($Length * 3)
   [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -60,7 +92,24 @@ function Wait-App([string]$Port) {
   throw "Belum merespons di $url. Lihat log: docker compose -f compose.staging.yaml --env-file .env.staging logs app"
 }
 
+# Menjalankan docker pada mesin terpilih. Raw: tanpa melempar kesalahan (cek $LASTEXITCODE sendiri).
+function Invoke-DockerRaw {
+  if ($dockerMode -eq 'wsl') { & wsl.exe -d $wslDistro --cd $wslRoot -e docker @args }
+  else { & docker @args }
+}
+
 function Invoke-Docker {
-  & docker @args
+  Invoke-DockerRaw @args
   if ($LASTEXITCODE -ne 0) { throw "docker $($args -join ' ') gagal (kode $LASTEXITCODE)." }
+}
+
+# File dump sementara harus berada di sisi yang sama dengan mesin Docker (WSL: /tmp di dalam distro).
+function New-TempDumpPath([string]$Stamp) {
+  if ($dockerMode -eq 'wsl') { return "/tmp/staging-refresh-$Stamp.dump" }
+  return (Join-Path ([System.IO.Path]::GetTempPath()) "staging-refresh-$Stamp.dump")
+}
+
+function Remove-TempFile([string]$Path) {
+  if ($dockerMode -eq 'wsl') { & wsl.exe -d $wslDistro -e rm -f $Path }
+  elseif (Test-Path $Path) { Remove-Item $Path -Force }
 }

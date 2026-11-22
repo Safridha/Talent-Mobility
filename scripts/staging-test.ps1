@@ -27,8 +27,8 @@ function Use-TestStack([scriptblock]$Block) {
 
 function Remove-TestData {
   # Hanya volume data; cache kompilasi Rust (staging-cargo-target) dibiarkan agar tes berikutnya cepat.
-  & docker @composeTest down
-  & docker volume rm -f "${testProject}_staging-data" | Out-Null
+  Invoke-DockerRaw @composeTest down
+  Invoke-DockerRaw volume rm -f "${testProject}_staging-data" | Out-Null
 }
 
 function Invoke-RustTests {
