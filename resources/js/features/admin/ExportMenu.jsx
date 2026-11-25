@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Download, FileSpreadsheet, FileText } from 'lucide-react'
+import { placeMenu } from './placeMenu'
 
 const MENU_WIDTH = 250
 const FORMATS = [
@@ -14,7 +15,7 @@ const FORMATS = [
  */
 export function ExportMenu({ onExport, disabled = false }) {
   const [isOpen, setIsOpen] = useState(false)
-  const [position, setPosition] = useState({ top: 0, left: 0 })
+  const [position, setPosition] = useState({ top: 0, left: 0, width: MENU_WIDTH })
   const [busyFormat, setBusyFormat] = useState(null)
   const [error, setError] = useState('')
   const triggerRef = useRef(null)
@@ -23,9 +24,7 @@ export function ExportMenu({ onExport, disabled = false }) {
 
   useLayoutEffect(() => {
     if (!isOpen || !triggerRef.current) return
-    const rect = triggerRef.current.getBoundingClientRect()
-    const left = Math.min(Math.max(8, rect.right - MENU_WIDTH), Math.max(8, window.innerWidth - MENU_WIDTH - 8))
-    setPosition({ top: rect.bottom + 6, left })
+    setPosition(placeMenu(triggerRef.current.getBoundingClientRect(), { width: MENU_WIDTH, height: menuRef.current?.offsetHeight || 0 }))
   }, [isOpen])
 
   useEffect(() => {
@@ -82,7 +81,7 @@ export function ExportMenu({ onExport, disabled = false }) {
       </button>
       {error && <span className="admin-export-error" role="alert">{error}</span>}
       {isOpen && (
-        <div className="application-download-menu" ref={menuRef} role="menu" style={{ top: position.top, left: position.left, width: MENU_WIDTH }}>
+        <div className="application-download-menu" ref={menuRef} role="menu" style={{ top: position.top, left: position.left, width: position.width }}>
           {FORMATS.map(({ id, label, hint, Icon }) => (
             <button className="application-download-item" key={id} onClick={() => void run(id)} role="menuitem" type="button">
               <Icon aria-hidden="true" size={16} />

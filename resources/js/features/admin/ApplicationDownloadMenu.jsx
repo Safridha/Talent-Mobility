@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Download, FileArchive, FileText, Table2 } from 'lucide-react'
+import { placeMenu } from './placeMenu'
 
 const MENU_WIDTH = 280
 const DOCUMENT_TYPE_LABELS = {
@@ -36,7 +37,7 @@ export function ApplicationDownloadMenu({
   const filesCount = Number(application.documents_count) || 0
   const showFileList = canDownloadDocuments && filesCount > 1
   const [isOpen, setIsOpen] = useState(false)
-  const [position, setPosition] = useState({ top: 0, left: 0 })
+  const [position, setPosition] = useState({ top: 0, left: 0, width: MENU_WIDTH })
   const [documents, setDocuments] = useState(null)
   const [loadError, setLoadError] = useState('')
   const triggerRef = useRef(null)
@@ -46,11 +47,7 @@ export function ApplicationDownloadMenu({
 
   useLayoutEffect(() => {
     if (!isOpen || !triggerRef.current) return
-    const rect = triggerRef.current.getBoundingClientRect()
-    const menuHeight = menuRef.current?.offsetHeight || 0
-    const left = Math.min(Math.max(8, rect.right - MENU_WIDTH), Math.max(8, window.innerWidth - MENU_WIDTH - 8))
-    const opensUpwards = menuHeight > 0 && rect.bottom + 6 + menuHeight > window.innerHeight - 8 && rect.top - 6 - menuHeight > 8
-    setPosition({ top: opensUpwards ? rect.top - 6 - menuHeight : rect.bottom + 6, left })
+    setPosition(placeMenu(triggerRef.current.getBoundingClientRect(), { width: MENU_WIDTH, height: menuRef.current?.offsetHeight || 0 }))
   }, [isOpen, documents, loadError])
 
   useEffect(() => {
@@ -115,7 +112,7 @@ export function ApplicationDownloadMenu({
           className="application-download-menu"
           ref={menuRef}
           role="menu"
-          style={{ top: position.top, left: position.left, width: MENU_WIDTH }}
+          style={{ top: position.top, left: position.left, width: position.width }}
         >
           <button className="application-download-item" onClick={() => run(() => onDownloadData(application))} role="menuitem" type="button">
             <Table2 aria-hidden="true" size={16} />
