@@ -1509,8 +1509,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .admin-unit-work, .account-management-page, .admin-dashboard-view { grid-template-columns: minmax(0, 1fr); }
 .admin-main-content > *, .admin-unit-work > *, .account-management-page > *, .admin-dashboard-view > * { min-width: 0; max-width: 100%; }
 .admin-shell, .app-shell { overflow-x: clip; }
-.admin-main-content { animation: admin-view-in .32s cubic-bezier(.2, .8, .2, 1) both; }
-@keyframes admin-view-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+/* `backwards` + `transform: none`: sesudah animasi tidak boleh tersisa transform apa pun. Transform yang menetap membuat
+   kontainer ini menjadi acuan koordinat anak `position: fixed` (menu Unduh, dialog), sehingga posisinya meleset jauh. */
+.admin-main-content { animation: admin-view-in .32s cubic-bezier(.2, .8, .2, 1) backwards; }
+@keyframes admin-view-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 button, a, .admin-tab, .admin-bottom-nav-item { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
