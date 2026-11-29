@@ -40,6 +40,9 @@ mod admin_audit;
 mod admin_permissions;
 mod applications;
 mod employee_master;
+mod file_maintenance;
+mod file_store;
+mod files_cli;
 mod idempotency;
 mod auth;
 mod batches;
@@ -56,6 +59,7 @@ use batches::*;
 use turnstile::verify_turnstile;
 use applications::*;
 use employee_master::*;
+use file_store::{FileStore, PendingFiles};
 use idempotency::*;
 use auth::*;
 use jobs::*;
@@ -66,6 +70,7 @@ use zip_archive::*;
 struct AppState {
     pool: PgPool,
     push_service: Option<Arc<PushService>>,
+    files: FileStore,
 }
 
 const MAX_APPLICATION_FILE_BYTES: usize = 5 * 1024 * 1024;
@@ -759,7 +764,8 @@ struct ApplicationDocumentSummary {
 #[derive(FromRow)]
 struct ApplicationDocumentFile {
     document_type: String,
-    content: Vec<u8>,
+    content: Option<Vec<u8>>,
+    storage_path: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -859,7 +865,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&database_url)
         .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
+    let files = FileStore::from_env();
+    // One-off maintenance commands (`app-backend files-migrate`, ...) run instead of the server.
+    if let Some(command) = env::args().nth(1) {
+        return files_cli::run(&command, &pool, &files).await;
+    }
     ensure_application_public_ids(&pool).await?;
+    file_maintenance::spawn_background_workers(pool.clone(), files.clone());
     load_default_applicant_password()?;
     seed_admin(&pool).await?;
     {
@@ -1056,7 +1068,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .and(NotForContentType::IMAGES),
         ))
         .layer(TraceLayer::new_for_http())
-        .with_state(AppState { pool, push_service });
+        .with_state(AppState {
+            pool,
+            push_service,
+            files,
+        });
 
     let address: SocketAddr = env::var("APP_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8000".to_owned())
@@ -1779,6 +1795,7 @@ mod tests {
         let state = AppState {
             pool: pool.clone(),
             push_service: None,
+            files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
         };
         let division_id: i64 = sqlx::query_scalar(
             "INSERT INTO divisions (name, description, secretariat_name, secretariat_description) VALUES ('Hierarchy Test Division', 'Division description', '', '') RETURNING id",
@@ -1829,6 +1846,7 @@ mod tests {
         let state = AppState {
             pool: pool.clone(),
             push_service: None,
+            files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
         };
         let password_hash = hash_password("Correct!Password123").unwrap();
         sqlx::query("INSERT INTO applicants (name, employee_number, password_hash) VALUES ('Applicant', '5551234', $1)")
@@ -2035,6 +2053,7 @@ mod tests {
         let state = AppState {
             pool,
             push_service: None,
+            files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
         };
         // Applications need an open batch; keep the seeded one open around today so the test does not
         // depend on the calendar.
@@ -3672,6 +3691,7 @@ mod tests {
         let state = AppState {
             pool,
             push_service: None,
+            files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
         };
         insert_bootstrap_admin(
             &state.pool,
@@ -4012,6 +4032,7 @@ mod tests {
         let state = AppState {
             pool: pool.clone(),
             push_service: None,
+            files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
         };
 
         // 1. Registration closed: the selection period is running.

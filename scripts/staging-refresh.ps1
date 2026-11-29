@@ -50,6 +50,18 @@ try {
   Invoke-Docker @compose cp scripts/staging/sanitize.sql db:/tmp/staging-sanitize.sql
   Invoke-Docker @compose exec -T -e "STAGING_HASH=$hash" -e "STAGING_ADMIN=$adminEmail" db sh -c 'psql -U staging -d staging -v ON_ERROR_STOP=1 -v hash=$STAGING_HASH -v admin_email=$STAGING_ADMIN -f /tmp/staging-sanitize.sql'
 
+  # Dokumen dan foto unggahan kini berupa file di volume (bukan hanya di database). Salinan DB menunjuk path
+  # file itu, jadi volume produksi disalin juga (dipasang :ro, produksi tidak diubah). Bila produksi belum
+  # punya volume (belum memakai penyimpanan file), langkah ini dilewati.
+  $prodFiles = 'talent-mobility_app-storage'
+  Invoke-DockerRaw volume inspect $prodFiles *> $null
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host '==> Salin file unggahan produksi ke staging' -ForegroundColor Cyan
+    Invoke-Docker run --rm -v ($prodFiles + ':/src:ro') -v talent-mobility-staging_staging-files:/dst alpine sh -c 'rm -rf /dst/* ; cp -a /src/. /dst/'
+  } else {
+    Write-Host '(produksi belum punya volume file unggahan; dilewati)' -ForegroundColor DarkGray
+  }
+
   # `start` (bukan `up`): tidak membangun ulang atau mengganti image yang sedang dipakai staging.
   # Aplikasi menjalankan migrasi saat naik, jadi migrasi yang belum ada di produksi ikut teruji di sini.
   Write-Host '==> Jalankan kembali aplikasi staging' -ForegroundColor Cyan

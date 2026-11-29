@@ -202,7 +202,7 @@ pub(super) async fn admin_download_application_document(
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Lamaran tidak ditemukan."))?;
     let document = sqlx::query_as::<_, ApplicationDocumentFile>(
-        "SELECT document_type, content FROM application_documents WHERE id = $1 AND application_id = $2",
+        "SELECT document_type, content, storage_path FROM application_documents WHERE id = $1 AND application_id = $2",
     )
     .bind(document_id)
     .bind(application_id)
@@ -210,6 +210,11 @@ pub(super) async fn admin_download_application_document(
     .await
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Dokumen lamaran tidak ditemukan."))?;
+    let content = state
+        .files
+        .load(document.storage_path.as_deref(), document.content)
+        .await
+        .map_err(internal_error)?;
     let document_label = match document.document_type.as_str() {
         "cv" => "cv".to_owned(),
         "cover_letter" => "cover-letter".to_owned(),
@@ -227,7 +232,7 @@ pub(super) async fn admin_download_application_document(
             format!("attachment; filename=\"application-{public_id}-{document_label}.pdf\""),
         )
         .header("x-content-type-options", "nosniff")
-        .body(Body::from(document.content))
+        .body(Body::from(content))
         .map_err(internal_error)
 }
 
@@ -252,15 +257,24 @@ pub(super) async fn admin_download_application_documents_archive(
     .await
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Lamaran tidak ditemukan."))?;
-    let documents = sqlx::query_as::<_, (i64, String, Vec<u8>)>(
-        "SELECT id, document_type, content FROM application_documents WHERE application_id = $1 ORDER BY created_at, id",
+    let rows = sqlx::query_as::<_, (i64, String, Option<Vec<u8>>, Option<String>)>(
+        "SELECT id, document_type, content, storage_path FROM application_documents WHERE application_id = $1 ORDER BY created_at, id",
     )
     .bind(application_id)
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
-    if documents.is_empty() {
+    if rows.is_empty() {
         return Err(ApiError::NotFound("Lamaran ini belum memiliki berkas."));
+    }
+    let mut documents = Vec::with_capacity(rows.len());
+    for (id, document_type, content, storage_path) in rows {
+        let content = state
+            .files
+            .load(storage_path.as_deref(), content)
+            .await
+            .map_err(internal_error)?;
+        documents.push((id, document_type, content));
     }
     // Same names as a single download; at most one cv/cover letter/certificate per application,
     // and supporting documents carry their id, so entry names never collide.

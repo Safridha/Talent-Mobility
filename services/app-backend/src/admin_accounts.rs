@@ -726,6 +726,8 @@ pub(super) async fn admin_delete_account(
             .fetch_one(&mut *transaction)
             .await
             .map_err(internal_error)?;
+    // Stored files of this account (documents, profile photo) are queued for deletion by database
+    // triggers in this same transaction (migration 0048); the file worker removes them.
     sqlx::query("DELETE FROM applicants WHERE id = $1")
         .bind(id)
         .execute(&mut *transaction)

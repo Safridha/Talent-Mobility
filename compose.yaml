@@ -15,6 +15,32 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Backup bulanan otomatis (tgl 1, 02:40 WIB): pg_dump -Fc ke D:\backups\talent-mobility\auto\monthly, retensi 12 bulan.
+  # Hook verifikasi/checksum/globals/penanda gagal ada di D:\backups\_shared\hooks. Dokumentasi: D:\backups\README.md
+  pgbackup:
+    image: prodrigestivill/postgres-backup-local:16
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Jakarta
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-talent_mobility}
+      POSTGRES_USER: ${POSTGRES_USER:-talent_mobility}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.docker}"
+      POSTGRES_EXTRA_OPTS: "-Fc"
+      BACKUP_SUFFIX: ".dump"
+      BACKUP_DIR: /backups/auto
+      SCHEDULE: "0 40 2 1 * *"
+      BACKUP_KEEP_MINS: "1440"
+      BACKUP_KEEP_DAYS: "1"
+      BACKUP_KEEP_WEEKS: "1"
+      BACKUP_KEEP_MONTHS: "12"
+    volumes:
+      - /mnt/d/backups/talent-mobility:/backups
+      - /mnt/d/backups/_shared/hooks:/hooks:ro
+
   app:
     build:
       context: .
@@ -35,6 +61,13 @@ services:
       VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
       VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
       VAPID_SUBJECT: "${VAPID_SUBJECT:-}"
+      # Dokumen dan foto unggahan disimpan sebagai file di volume app-storage (backup: restic, lihat D:\backups\README.md).
+      FILE_STORAGE_DIR: /app/storage
+      # true = unggahan baru juga disalin ke database (jaring pengaman rollback). Set false setelah
+      # volume terbukti terbackup dan versi baru stabil.
+      KEEP_DB_COPY: "${KEEP_DB_COPY:-true}"
+    volumes:
+      - app-storage:/app/storage
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
     depends_on:
@@ -49,6 +82,7 @@ services:
 
 volumes:
   postgres-data:
+  app-storage:
 
 networks:
   4connectivity-net:

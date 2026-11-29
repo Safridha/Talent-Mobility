@@ -525,16 +525,29 @@ pub(super) async fn create_application(
         return Err(ApiError::Conflict("Anda sudah melamar posisi ini."));
     };
 
+    // Files are written to disk before the transaction commits; if anything below fails, `pending_files`
+    // deletes them again when it is dropped, so no orphan files are left behind.
+    let mut pending_files = PendingFiles::new(&state.files);
     for document in documents {
         let file_size = i32::try_from(document.content.len()).map_err(internal_error)?;
+        let storage_path = state
+            .files
+            .save("documents", "pdf", document.content.clone())
+            .await
+            .map_err(internal_error)?;
+        pending_files.add(storage_path.clone());
+        // Transition period: keep the bytes in the database too (KEEP_DB_COPY, default true) so an
+        // older image can still read new rows after a rollback.
+        let database_copy = state.files.keep_db_copy().then_some(document.content);
         sqlx::query(
-            "INSERT INTO application_documents (application_id, document_type, file_name, content_type, file_size, content) VALUES ($1, $2, $3, 'application/pdf', $4, $5)",
+            "INSERT INTO application_documents (application_id, document_type, file_name, content_type, file_size, content, storage_path) VALUES ($1, $2, $3, 'application/pdf', $4, $5, $6)",
         )
         .bind(application_id)
         .bind(document.document_type)
         .bind(document.file_name)
         .bind(file_size)
-        .bind(document.content)
+        .bind(database_copy)
+        .bind(storage_path)
         .execute(&mut *transaction)
         .await
         .map_err(internal_error)?;
@@ -564,6 +577,7 @@ pub(super) async fn create_application(
         complete_idempotency_key(&mut transaction, &idempotency_scope, key, &response).await?;
     }
     transaction.commit().await.map_err(internal_error)?;
+    pending_files.keep();
     dispatch_admin_application_push(
         state.pool.clone(),
         state.push_service.clone(),

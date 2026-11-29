@@ -91,5 +91,5 @@ tunnel), sehingga salinan data produksi tidak pernah ditimpa.
 1. `.\scripts\staging-test.ps1` harus hijau.
 2. `.\scripts\deploy-staging.ps1`, lalu `.\scripts\staging-refresh.ps1` bila perubahan menyentuh migrasi atau data.
    Periksa tampilan di staging.
-3. Backup DB produksi bila ada migrasi, lalu deploy seperti biasa
+3. Backup DB produksi bila ada migrasi: `& 'D:\backups\_shared\Invoke-PgBackup.ps1' -App talent-mobility -Mode predeploy` (hasil di `D:\backups\talent-mobility\predeploy`, retensi 3; lihat `D:\backups\README.md`), lalu deploy seperti biasa
    (`docker compose --env-file .env.docker up -d --build app`).

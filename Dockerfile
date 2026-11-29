@@ -35,7 +35,10 @@ COPY --from=backend-build /workspace/target/release/app-backend /usr/local/bin/a
 COPY --chown=app:app public ./public
 COPY --chown=app:app pwa-assets ./public
 COPY --from=frontend-build --chown=app:app /workspace/public/spa ./public/spa
+# Uploaded documents and profile photos live here (mounted as a Docker volume; see compose.yaml).
+RUN mkdir -p /app/storage && chown app:app /app/storage
 USER app
+ENV FILE_STORAGE_DIR=/app/storage
 ENV APP_ADDR=0.0.0.0:8000
 EXPOSE 8000
 CMD ["app-backend"]

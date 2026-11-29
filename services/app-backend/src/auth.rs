@@ -589,16 +589,16 @@ pub(super) async fn download_account_avatar(
 ) -> Result<Response, ApiError> {
     let account = authorized_account(&state.pool, &headers).await?;
     let avatar = if account.role == "applicant" {
-        sqlx::query_as::<_, (Option<String>, Option<Vec<u8>>)>(
-            "SELECT profile_photo_content_type, profile_photo FROM applicants WHERE id = $1",
+        sqlx::query_as::<_, (Option<String>, Option<Vec<u8>>, Option<String>)>(
+            "SELECT profile_photo_content_type, profile_photo, profile_photo_path FROM applicants WHERE id = $1",
         )
         .bind(account.id)
         .fetch_optional(&state.pool)
         .await
         .map_err(internal_error)?
     } else {
-        sqlx::query_as::<_, (Option<String>, Option<Vec<u8>>)>(
-            "SELECT profile_photo_content_type, profile_photo FROM admins WHERE id = $1",
+        sqlx::query_as::<_, (Option<String>, Option<Vec<u8>>, Option<String>)>(
+            "SELECT profile_photo_content_type, profile_photo, profile_photo_path FROM admins WHERE id = $1",
         )
         .bind(account.id)
         .fetch_optional(&state.pool)
@@ -606,9 +606,17 @@ pub(super) async fn download_account_avatar(
         .map_err(internal_error)?
     }
     .ok_or(ApiError::Unauthorized)?;
-    let (Some(content_type), Some(content)) = avatar else {
+    let (Some(content_type), database_copy, storage_path) = avatar else {
         return Err(ApiError::NotFound("Foto profil belum dipasang."));
     };
+    if database_copy.is_none() && storage_path.is_none() {
+        return Err(ApiError::NotFound("Foto profil belum dipasang."));
+    }
+    let content = state
+        .files
+        .load(storage_path.as_deref(), database_copy)
+        .await
+        .map_err(internal_error)?;
 
     Response::builder()
         .status(StatusCode::OK)
@@ -650,18 +658,33 @@ pub(super) async fn upload_account_avatar(
         ));
     }
 
-    let query = if account.role == "applicant" {
-        "UPDATE applicants SET profile_photo = $1, profile_photo_content_type = $2 WHERE id = $3"
+    let table = if account.role == "applicant" {
+        "applicants"
     } else {
-        "UPDATE admins SET profile_photo = $1, profile_photo_content_type = $2 WHERE id = $3"
+        "admins"
     };
-    sqlx::query(query)
-        .bind(content.to_vec())
-        .bind(content_type)
-        .bind(account.id)
-        .execute(&state.pool)
+    let new_path = state
+        .files
+        .save("avatars", "img", content.to_vec())
         .await
         .map_err(internal_error)?;
+    let mut pending_files = PendingFiles::new(&state.files);
+    pending_files.add(new_path.clone());
+    // Transition period: keep the bytes in the database as well (KEEP_DB_COPY) so a rollback to an
+    // older image still shows the photo.
+    let database_copy = state.files.keep_db_copy().then(|| content.to_vec());
+    sqlx::query(&format!(
+        "UPDATE {table} SET profile_photo = $1, profile_photo_path = $2, profile_photo_content_type = $3 WHERE id = $4"
+    ))
+    .bind(database_copy)
+    .bind(&new_path)
+    .bind(content_type)
+    .bind(account.id)
+    .execute(&state.pool)
+    .await
+    .map_err(internal_error)?;
+    pending_files.keep();
+    // The previous photo file (if any) is queued for deletion by a database trigger (migration 0048).
     Ok(Json(
         json!({ "message": "Foto profil berhasil diperbarui." }),
     ))
@@ -672,16 +695,19 @@ pub(super) async fn delete_account_avatar(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let account = authorized_account(&state.pool, &headers).await?;
-    let query = if account.role == "applicant" {
-        "UPDATE applicants SET profile_photo = NULL, profile_photo_content_type = NULL WHERE id = $1"
+    let table = if account.role == "applicant" {
+        "applicants"
     } else {
-        "UPDATE admins SET profile_photo = NULL, profile_photo_content_type = NULL WHERE id = $1"
+        "admins"
     };
-    sqlx::query(query)
-        .bind(account.id)
-        .execute(&state.pool)
-        .await
-        .map_err(internal_error)?;
+    sqlx::query(&format!(
+        "UPDATE {table} SET profile_photo = NULL, profile_photo_path = NULL, profile_photo_content_type = NULL WHERE id = $1"
+    ))
+    .bind(account.id)
+    .execute(&state.pool)
+    .await
+    .map_err(internal_error)?;
+    // The photo file is queued for deletion by a database trigger (migration 0048).
     Ok(Json(json!({ "message": "Foto profil berhasil dihapus." })))
 }
 
