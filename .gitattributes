@@ -13,3 +13,4 @@
 
 # Skrip shell harus LF di semua checkout: bash tidak bisa menjalankan skrip berakhiran CRLF (scripts/deploy-prod.sh, rollback-prod.sh).
 *.sh text eol=lf
+*.conf text eol=lf
