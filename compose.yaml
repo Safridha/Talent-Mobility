@@ -42,14 +42,20 @@ services:
       - /mnt/d/backups/_shared/hooks:/hooks:ro
 
   app:
+    # Image bertag versi (IMAGE_TAG = hash commit, diisi scripts/deploy-prod.sh) agar versi sebelumnya tetap tersimpan
+    # untuk rollback (scripts/rollback-prod.sh). Tanpa IMAGE_TAG hasilnya talent-mobility-app:local.
+    image: ${APP_IMAGE:-talent-mobility-app}:${IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: Dockerfile
       args:
         VITE_TURNSTILE_SITE_KEY: "${VITE_TURNSTILE_SITE_KEY:-}"
+      labels:
+        org.opencontainers.image.revision: "${IMAGE_TAG:-local}"
     env_file:
       - .env.docker
     environment:
+      APP_VERSION: "${IMAGE_TAG:-local}"
       APP_ADDR: 0.0.0.0:8000
       DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env.docker}"
       APP_PUBLIC_URL: "${APP_PUBLIC_URL:-http://localhost:8000}"

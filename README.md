@@ -29,6 +29,10 @@ Dashboard admin tersedia dari tombol **Admin**. Akun awal dibuat dari `ADMIN_NAM
 
 Detail API dan database tersedia di [`services/app-backend/README.md`](services/app-backend/README.md).
 
+## Deploy produksi, versi, dan rollback
+
+Di server ini gunakan `scripts/deploy-prod.sh` dan `scripts/rollback-prod.sh` (pemeriksaan CI, backup, versi otomatis dari commit, tag rilis). Panduan: [`docs/release.md`](docs/release.md).
+
 ## Deploy dengan Docker
 
 1. Salin `.env.docker.example` menjadi `.env.docker`, lalu atur `POSTGRES_PASSWORD` dan samakan nilainya pada `DATABASE_URL`. Gunakan kata sandi acak yang URL-safe, atau URL-encode karakter khusus.

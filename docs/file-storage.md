@@ -27,7 +27,7 @@ docker compose exec app app-backend files-gc          # daftar file yatim (dry r
 ## Urutan rollout produksi
 
 1. Backup database sebelum deploy: `& 'D:\backups\_shared\Invoke-PgBackup.ps1' -App talent-mobility -Mode predeploy`.
-2. Deploy image baru (`docker compose up -d --build app`). Migrasi `0047` dan `0048` hanya menambah kolom, tabel, dan trigger.
+2. Deploy image baru dengan `scripts/deploy-prod.sh` (lihat `docs/release.md`; otomatis backup, build bertag versi, health, tag rilis). Migrasi `0047` dan `0048` hanya menambah kolom, tabel, dan trigger.
 3. Cek unduh dokumen dari admin (data lama masih dari database).
 4. `files-migrate`, lalu `files-verify`. Salinan database tetap utuh.
 5. Tambahkan volume ke backup restic (lihat `D:\backups\README.md`) dan pastikan snapshot pertama ada.
