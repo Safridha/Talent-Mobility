@@ -15,7 +15,7 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  # Backup bulanan otomatis (tgl 1, 02:40 WIB): pg_dump -Fc ke D:\backups\talent-mobility\auto\monthly, retensi 12 bulan.
+  # Backup bulanan (dipicu pelari backup-monthly.timer di WSL, tgl 1 jam 00:00 WIB): pg_dump -Fc ke D:\backups\talent-mobility\auto\monthly, retensi 12 bulan.
   # Hook verifikasi/checksum/globals/penanda gagal ada di D:\backups\_shared\hooks. Dokumentasi: D:\backups\README.md
   pgbackup:
     image: prodrigestivill/postgres-backup-local:16
@@ -32,7 +32,7 @@ services:
       POSTGRES_EXTRA_OPTS: "-Fc"
       BACKUP_SUFFIX: ".dump"
       BACKUP_DIR: /backups/auto
-      SCHEDULE: "0 40 2 1 * *"
+      SCHEDULE: "0 0 0 31 2 *"   # tidak pernah jalan: dipicu backup-monthly.timer (WSL), lihat D:\backups\README.md
       BACKUP_KEEP_MINS: "1440"
       BACKUP_KEEP_DAYS: "1"
       BACKUP_KEEP_WEEKS: "1"
