@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'ci/**']   # 'ci/**' sementara, hanya untuk menguji workflow ini
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
