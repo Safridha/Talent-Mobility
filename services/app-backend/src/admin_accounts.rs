@@ -44,9 +44,21 @@ pub(super) async fn admin_create_account(
             name.as_bytes(),
             email.as_deref().unwrap_or("").as_bytes(),
             profile.employee_number.as_deref().unwrap_or("").as_bytes(),
-            profile.division_id.map(|id| id.to_string()).unwrap_or_default().as_bytes(),
-            profile.department_id.map(|id| id.to_string()).unwrap_or_default().as_bytes(),
-            profile.bureau_id.map(|id| id.to_string()).unwrap_or_default().as_bytes(),
+            profile
+                .division_id
+                .map(|id| id.to_string())
+                .unwrap_or_default()
+                .as_bytes(),
+            profile
+                .department_id
+                .map(|id| id.to_string())
+                .unwrap_or_default()
+                .as_bytes(),
+            profile
+                .bureau_id
+                .map(|id| id.to_string())
+                .unwrap_or_default()
+                .as_bytes(),
             profile.position_title.as_deref().unwrap_or("").as_bytes(),
             profile.last_education.as_deref().unwrap_or("").as_bytes(),
         ]);
@@ -229,18 +241,25 @@ pub(super) async fn admin_import_accounts(
                 clean_profile_text(&row.last_education, 80)?,
             ))
         })();
-        let (employee_number, original_number, zero_restored, division, department, position_title, last_education) =
-            match prepared {
-                Ok(value) => value,
-                Err(error) => {
-                    let message = match error {
-                        ApiError::BadRequest(message) => message,
-                        _ => "Baris tidak valid.",
-                    };
-                    invalid.push(json!({ "line": line, "message": message }));
-                    continue;
-                }
-            };
+        let (
+            employee_number,
+            original_number,
+            zero_restored,
+            division,
+            department,
+            position_title,
+            last_education,
+        ) = match prepared {
+            Ok(value) => value,
+            Err(error) => {
+                let message = match error {
+                    ApiError::BadRequest(message) => message,
+                    _ => "Baris tidak valid.",
+                };
+                invalid.push(json!({ "line": line, "message": message }));
+                continue;
+            }
+        };
         if zero_restored {
             zero_restored_count += 1;
         }
@@ -310,7 +329,16 @@ pub(super) async fn admin_import_accounts(
                     skipped += 1;
                 }
             }
-            Some((id, old_number, old_name, old_division, old_department, old_bureau, old_position, old_education)) => {
+            Some((
+                id,
+                old_number,
+                old_name,
+                old_division,
+                old_department,
+                old_bureau,
+                old_position,
+                old_education,
+            )) => {
                 // Updated Excel: refresh the roster data of the existing account. Blank cells never erase
                 // what the account already has, and email/password/biro are not part of the Excel.
                 let (new_division, new_department) = if division_id.is_some() {
@@ -321,7 +349,11 @@ pub(super) async fn admin_import_accounts(
                 let new_position = position_title.clone().or_else(|| old_position.clone());
                 let new_education = last_education.clone().or_else(|| old_education.clone());
                 // A biro belongs to one department: moving to another department clears it.
-                let new_bureau = if new_department == old_department { old_bureau } else { None };
+                let new_bureau = if new_department == old_department {
+                    old_bureau
+                } else {
+                    None
+                };
 
                 let mut fields: Vec<&str> = Vec::new();
                 let nip_changed = old_number != employee_number;
@@ -568,7 +600,9 @@ pub(super) async fn admin_update_account(
     let result = match result {
         Ok(result) => result,
         Err(error) if is_unique_violation(&error) => {
-            return Err(ApiError::Conflict("Email atau NIP sudah digunakan akun lain."));
+            return Err(ApiError::Conflict(
+                "Email atau NIP sudah digunakan akun lain.",
+            ));
         }
         Err(error) if is_foreign_key_violation(&error) => {
             return Err(ApiError::Conflict(MASTER_DATA_CHANGED));
@@ -682,7 +716,10 @@ async fn set_applicant_account_status(
 /// notifications, sessions and push subscriptions (all `ON DELETE CASCADE`).
 /// Same rules as the typed confirmation in the dialog: case and extra whitespace do not matter.
 fn normalize_confirmation(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// Irreversible, so it needs its own grant (`applicant_accounts.delete`; Super Admin always has it)
@@ -703,14 +740,15 @@ pub(super) async fn admin_delete_account(
             "Teks konfirmasi wajib diisi: hapus akun diikuti NIP.",
         ))?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let (name, email, employee_number) = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
-        "SELECT name, email, employee_number FROM applicants WHERE id = $1 FOR UPDATE",
-    )
-    .bind(id)
-    .fetch_optional(&mut *transaction)
-    .await
-    .map_err(internal_error)?
-    .ok_or(ApiError::NotFound("Akun tidak ditemukan."))?;
+    let (name, email, employee_number) =
+        sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
+            "SELECT name, email, employee_number FROM applicants WHERE id = $1 FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(internal_error)?
+        .ok_or(ApiError::NotFound("Akun tidak ditemukan."))?;
     let expected_confirmation = format!(
         "hapus akun {}",
         employee_number.clone().unwrap_or_else(|| id.to_string())
@@ -956,7 +994,9 @@ pub(super) async fn admin_update_admin_account(
     let result = match result {
         Ok(result) => result,
         Err(error) if is_unique_violation(&error) => {
-            return Err(ApiError::Conflict("Email atau NIP sudah digunakan akun lain."));
+            return Err(ApiError::Conflict(
+                "Email atau NIP sudah digunakan akun lain.",
+            ));
         }
         Err(error) => return Err(internal_error(error)),
     };

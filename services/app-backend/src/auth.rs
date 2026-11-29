@@ -11,9 +11,7 @@ pub(super) async fn login(
         || identifier.chars().any(char::is_whitespace)
         || credentials.password.is_empty()
     {
-        return Err(ApiError::BadRequest(
-            "NIP dan kata sandi tidak sesuai.",
-        ));
+        return Err(ApiError::BadRequest("NIP dan kata sandi tidak sesuai."));
     }
     // Before any account lookup, so bots never reach (or lock out) a real account.
     verify_turnstile(credentials.turnstile_token.as_deref()).await?;
@@ -45,7 +43,13 @@ pub(super) async fn login(
             .execute(&state.pool)
             .await
             .map_err(internal_error)?;
-    sqlx::query("UPDATE applicants SET last_login_at = NOW(), last_seen_at = NOW() WHERE id = $1").bind(applicant.id).execute(&state.pool).await.map_err(internal_error)?;
+            sqlx::query(
+                "UPDATE applicants SET last_login_at = NOW(), last_seen_at = NOW() WHERE id = $1",
+            )
+            .bind(applicant.id)
+            .execute(&state.pool)
+            .await
+            .map_err(internal_error)?;
 
             let mut headers = HeaderMap::new();
             headers.insert(SET_COOKIE, session_cookie(Some(&token))?);
@@ -102,7 +106,11 @@ pub(super) async fn login(
     .execute(&state.pool)
     .await
     .map_err(internal_error)?;
-    sqlx::query("UPDATE admins SET last_login_at = NOW(), last_seen_at = NOW() WHERE id = $1").bind(admin.id).execute(&state.pool).await.map_err(internal_error)?;
+    sqlx::query("UPDATE admins SET last_login_at = NOW(), last_seen_at = NOW() WHERE id = $1")
+        .bind(admin.id)
+        .execute(&state.pool)
+        .await
+        .map_err(internal_error)?;
 
     let mut headers = HeaderMap::new();
     headers.insert(SET_COOKIE, session_cookie(Some(&token))?);
@@ -180,7 +188,11 @@ pub(super) async fn admin_login(
     .execute(&state.pool)
     .await
     .map_err(internal_error)?;
-    sqlx::query("UPDATE admins SET last_login_at = NOW(), last_seen_at = NOW() WHERE id = $1").bind(admin.id).execute(&state.pool).await.map_err(internal_error)?;
+    sqlx::query("UPDATE admins SET last_login_at = NOW(), last_seen_at = NOW() WHERE id = $1")
+        .bind(admin.id)
+        .execute(&state.pool)
+        .await
+        .map_err(internal_error)?;
 
     let mut headers = HeaderMap::new();
     headers.insert(SET_COOKIE, session_cookie(Some(&token))?);

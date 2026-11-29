@@ -39,13 +39,13 @@ mod admin_applications;
 mod admin_audit;
 mod admin_permissions;
 mod applications;
+mod auth;
+mod batches;
 mod employee_master;
 mod file_maintenance;
 mod file_store;
 mod files_cli;
 mod idempotency;
-mod auth;
-mod batches;
 mod jobs;
 mod push;
 mod turnstile;
@@ -55,15 +55,15 @@ use admin_accounts::*;
 use admin_applications::*;
 use admin_audit::*;
 use admin_permissions::*;
-use batches::*;
-use turnstile::verify_turnstile;
 use applications::*;
+use auth::*;
+use batches::*;
 use employee_master::*;
 use file_store::{FileStore, PendingFiles};
 use idempotency::*;
-use auth::*;
 use jobs::*;
 use push::*;
+use turnstile::verify_turnstile;
 use zip_archive::*;
 
 #[derive(Clone)]
@@ -907,7 +907,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/account/employee-profile",
             put(update_applicant_employee_profile),
         )
-        .route("/api/account/employee-master", get(account_list_employee_master))
+        .route(
+            "/api/account/employee-master",
+            get(account_list_employee_master),
+        )
         .route(
             "/api/account/avatar",
             get(download_account_avatar)
@@ -923,7 +926,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/organization", get(public_list_organization))
         .route("/api/batches/current", get(public_current_batch))
-        .route("/api/admin/batches", get(admin_list_batches).post(admin_create_batch))
+        .route(
+            "/api/admin/batches",
+            get(admin_list_batches).post(admin_create_batch),
+        )
         .route(
             "/api/admin/batches/{id}",
             put(admin_update_batch).delete(admin_delete_batch),
@@ -941,7 +947,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/admin/accounts/import",
             post(admin_import_accounts).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
         )
-        .route("/api/admin/employee-master", get(admin_list_employee_master))
+        .route(
+            "/api/admin/employee-master",
+            get(admin_list_employee_master),
+        )
         .route(
             "/api/admin/employee-master/divisions",
             post(admin_create_employee_division),
@@ -1062,11 +1071,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .fallback_service(ServeDir::new("public").fallback(ServeFile::new("public/spa/index.html")))
         // gzip JSON, JS and CSS (large account/application lists shrink ~10x); PDFs and images are
         // already compressed, and tiny bodies are not worth it.
-        .layer(CompressionLayer::new().compress_when(
-            SizeAbove::new(1024)
-                .and(NotForContentType::const_new("application/pdf"))
-                .and(NotForContentType::IMAGES),
-        ))
+        .layer(
+            CompressionLayer::new().compress_when(
+                SizeAbove::new(1024)
+                    .and(NotForContentType::const_new("application/pdf"))
+                    .and(NotForContentType::IMAGES),
+            ),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(AppState {
             pool,
@@ -1207,7 +1218,16 @@ async fn authorized_account_identity(
         "admin" => "admin",
         _ => return Err(ApiError::Internal),
     };
-    touch_last_seen(pool, if role == "admin" { "admins" } else { "applicants" }, id).await;
+    touch_last_seen(
+        pool,
+        if role == "admin" {
+            "admins"
+        } else {
+            "applicants"
+        },
+        id,
+    )
+    .await;
     Ok(AccountIdentity {
         id,
         role,
@@ -1220,12 +1240,16 @@ async fn authorized_account_identity(
 /// server the connection drops and reconnects to the new version, which is the signal to check for an
 /// update. The periodic message keeps proxies from closing an idle connection.
 async fn app_updates_stream() -> axum::response::sse::Sse<
-    tokio_stream::wrappers::ReceiverStream<Result<axum::response::sse::Event, std::convert::Infallible>>,
+    tokio_stream::wrappers::ReceiverStream<
+        Result<axum::response::sse::Event, std::convert::Infallible>,
+    >,
 > {
     let (sender, receiver) = tokio::sync::mpsc::channel(1);
     tokio::spawn(async move {
         loop {
-            let event = axum::response::sse::Event::default().event("hello").data("ok");
+            let event = axum::response::sse::Event::default()
+                .event("hello")
+                .data("ok");
             if sender.send(Ok(event)).await.is_err() {
                 break;
             }
@@ -1325,7 +1349,9 @@ fn clean_profile_text(value: &Option<String>, max: usize) -> Result<Option<Strin
         return Ok(None);
     }
     if text.chars().count() > max {
-        return Err(ApiError::BadRequest("Salah satu kolom profil terlalu panjang."));
+        return Err(ApiError::BadRequest(
+            "Salah satu kolom profil terlalu panjang.",
+        ));
     }
     Ok(Some(text.split_whitespace().collect::<Vec<_>>().join(" ")))
 }
@@ -1344,7 +1370,9 @@ async fn resolve_applicant_profile(
         .fetch_optional(pool)
         .await
         .map_err(internal_error)?
-        .ok_or(ApiError::BadRequest("Departemen tidak ditemukan di master data."))?;
+        .ok_or(ApiError::BadRequest(
+            "Departemen tidak ditemukan di master data.",
+        ))?;
         if division_id.is_some_and(|selected| selected != owner) {
             return Err(ApiError::BadRequest(
                 "Departemen tidak termasuk divisi yang dipilih.",
@@ -1352,13 +1380,16 @@ async fn resolve_applicant_profile(
         }
         division_id = Some(owner);
     } else if let Some(id) = division_id {
-        let exists = sqlx::query_scalar::<_, i64>("SELECT id FROM employee_divisions WHERE id = $1")
-            .bind(id)
-            .fetch_optional(pool)
-            .await
-            .map_err(internal_error)?;
+        let exists =
+            sqlx::query_scalar::<_, i64>("SELECT id FROM employee_divisions WHERE id = $1")
+                .bind(id)
+                .fetch_optional(pool)
+                .await
+                .map_err(internal_error)?;
         if exists.is_none() {
-            return Err(ApiError::BadRequest("Divisi tidak ditemukan di master data."));
+            return Err(ApiError::BadRequest(
+                "Divisi tidak ditemukan di master data.",
+            ));
         }
     }
     // Biro/Bengkel must belong to the chosen department.
@@ -1412,7 +1443,11 @@ fn strip_roster_nip_zero(value: &str) -> Option<String> {
 }
 
 fn org_name_key(value: &str) -> String {
-    value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 struct ImportOrgCache {
@@ -1443,7 +1478,9 @@ async fn load_import_org_cache(pool: &PgPool) -> Result<ImportOrgCache, ApiError
     .await
     .map_err(internal_error)?
     {
-        cache.departments.insert((division_id, org_name_key(&name)), id);
+        cache
+            .departments
+            .insert((division_id, org_name_key(&name)), id);
     }
     Ok(cache)
 }
@@ -1700,7 +1737,10 @@ mod tests {
     #[test]
     fn roster_nip_gets_its_dropped_leading_zero_back() {
         for prefix in ["20", "21", "22", "23", "24", "25", "26"] {
-            assert_eq!(restore_roster_nip(&format!("{prefix}116996")), format!("0{prefix}116996"));
+            assert_eq!(
+                restore_roster_nip(&format!("{prefix}116996")),
+                format!("0{prefix}116996")
+            );
         }
         // Already complete, other prefixes, other lengths and non-numeric values are unchanged.
         assert_eq!(restore_roster_nip("025116996"), "025116996");
@@ -1714,8 +1754,14 @@ mod tests {
 
     #[test]
     fn stripped_roster_nip_is_the_inverse_of_the_restored_one() {
-        assert_eq!(strip_roster_nip_zero("025116996").as_deref(), Some("25116996"));
-        assert_eq!(strip_roster_nip_zero("026027029").as_deref(), Some("26027029"));
+        assert_eq!(
+            strip_roster_nip_zero("025116996").as_deref(),
+            Some("25116996")
+        );
+        assert_eq!(
+            strip_roster_nip_zero("026027029").as_deref(),
+            Some("26027029")
+        );
         assert_eq!(strip_roster_nip_zero("103892806"), None);
         assert_eq!(strip_roster_nip_zero("015116996"), None);
         assert_eq!(strip_roster_nip_zero("25116996"), None);
@@ -1922,12 +1968,13 @@ mod tests {
         .await
         .expect("applicant should sign in after the suspension expires");
         assert!(headers.contains_key(SET_COOKIE));
-        let applicant_failures: i32 =
-            sqlx::query_scalar("SELECT failed_login_attempts FROM applicants WHERE employee_number = $1")
-                .bind("5551234")
-                .fetch_one(&pool)
-                .await
-                .expect("applicant failure count should be queryable");
+        let applicant_failures: i32 = sqlx::query_scalar(
+            "SELECT failed_login_attempts FROM applicants WHERE employee_number = $1",
+        )
+        .bind("5551234")
+        .fetch_one(&pool)
+        .await
+        .expect("applicant failure count should be queryable");
         assert_eq!(applicant_failures, 0);
 
         sqlx::query("INSERT INTO admins (name, email, password_hash) VALUES ('Admin', 'lockout-admin@example.test', $1)")
@@ -3038,7 +3085,10 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(admin_after.unread_count, 0);
-        assert_eq!(admin_after.read_count, admin_before.read_count + admin_before.unread_count);
+        assert_eq!(
+            admin_after.read_count,
+            admin_before.read_count + admin_before.unread_count
+        );
         assert_eq!(admin_after.data.len(), admin_before.data.len());
         let marked_again =
             admin_mark_all_notifications_read(State(state.clone()), super_headers.clone())
@@ -3653,11 +3703,13 @@ mod tests {
                 == 1
         }
         async fn must_change_password(state: &AppState, id: i64) -> bool {
-            sqlx::query_scalar::<_, bool>("SELECT must_change_password FROM applicants WHERE id = $1")
-                .bind(id)
-                .fetch_one(&state.pool)
-                .await
-                .unwrap()
+            sqlx::query_scalar::<_, bool>(
+                "SELECT must_change_password FROM applicants WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap()
         }
         fn update_request(
             nip: &str,
@@ -3733,7 +3785,10 @@ mod tests {
             APPLICANT_ACCOUNTS_DELETE,
         ] {
             let result = create_admin(
-                format!("no-base-{}@example.com", sub.replace('.', "-").replace('_', "-")),
+                format!(
+                    "no-base-{}@example.com",
+                    sub.replace('.', "-").replace('_', "-")
+                ),
                 vec![APPLICATIONS_VIEW.to_owned(), sub.to_owned()],
             )
             .await;
@@ -3790,7 +3845,11 @@ mod tests {
                 update_request(&nip(1), "Nama Baru", false, Some("Newpass123")),
             )
             .await;
-            assert_eq!(is_ok(&result), can_edit && can_reset, "edit+set password [{label}]");
+            assert_eq!(
+                is_ok(&result),
+                can_edit && can_reset,
+                "edit+set password [{label}]"
+            );
             let result = admin_update_account(
                 State(state.clone()),
                 headers.clone(),
@@ -3798,7 +3857,11 @@ mod tests {
                 update_request(&nip(1), "Nama Baru", true, None),
             )
             .await;
-            assert_eq!(is_ok(&result), can_edit && can_reset, "edit+reset checkbox [{label}]");
+            assert_eq!(
+                is_ok(&result),
+                can_edit && can_reset,
+                "edit+reset checkbox [{label}]"
+            );
             assert_eq!(
                 is_forbidden(&result),
                 !(can_edit && can_reset),
@@ -3811,8 +3874,16 @@ mod tests {
                 admin_reset_account_password(State(state.clone()), headers.clone(), Path(target))
                     .await;
             assert_eq!(is_ok(&result), can_reset, "reset [{label}]");
-            assert_eq!(is_forbidden(&result), !can_reset, "reset forbidden [{label}]");
-            assert_eq!(must_change_password(&state, target).await, can_reset, "reset effect [{label}]");
+            assert_eq!(
+                is_forbidden(&result),
+                !can_reset,
+                "reset forbidden [{label}]"
+            );
+            assert_eq!(
+                must_change_password(&state, target).await,
+                can_reset,
+                "reset effect [{label}]"
+            );
 
             // Activate / deactivate stays on the base grant for every combination.
             let result = admin_set_account_status(
@@ -3834,7 +3905,11 @@ mod tests {
             )
             .await;
             assert_eq!(is_ok(&result), can_delete, "delete [{label}]");
-            assert_eq!(is_forbidden(&result), !can_delete, "delete forbidden [{label}]");
+            assert_eq!(
+                is_forbidden(&result),
+                !can_delete,
+                "delete forbidden [{label}]"
+            );
             assert_eq!(
                 applicant_exists(&state, target).await,
                 !can_delete,
@@ -3861,7 +3936,8 @@ mod tests {
             .await
         ));
         assert!(is_forbidden(
-            &admin_reset_account_password(State(state.clone()), headers.clone(), Path(target)).await
+            &admin_reset_account_password(State(state.clone()), headers.clone(), Path(target))
+                .await
         ));
         assert!(is_forbidden(
             &admin_delete_account(
@@ -3885,8 +3961,12 @@ mod tests {
             .await
         ));
         assert!(is_ok(
-            &admin_reset_account_password(State(state.clone()), super_headers.clone(), Path(target))
-                .await
+            &admin_reset_account_password(
+                State(state.clone()),
+                super_headers.clone(),
+                Path(target)
+            )
+            .await
         ));
         // The server checks the typed confirmation itself, not just the UI: even a Super Admin must
         // send "hapus akun <NIP>" of this exact account.
@@ -4051,13 +4131,12 @@ mod tests {
             .unwrap();
         let accepted = submit(&state, &headers, departments[0]).await.unwrap();
         assert_eq!(accepted["status"], "submitted");
-        let stored_batch: i64 = sqlx::query_scalar(
-            "SELECT batch_id FROM applications WHERE public_id = $1",
-        )
-        .bind(accepted["application_id"].as_str().unwrap())
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let stored_batch: i64 =
+            sqlx::query_scalar("SELECT batch_id FROM applications WHERE public_id = $1")
+                .bind(accepted["application_id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(stored_batch, first_batch);
         assert!(matches!(
             submit(&state, &headers, departments[1]).await,
@@ -4075,12 +4154,14 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO application_batch_departments (batch_id, department_id) VALUES ($1, $2)")
-            .bind(first_batch)
-            .bind(departments[1])
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO application_batch_departments (batch_id, department_id) VALUES ($1, $2)",
+        )
+        .bind(first_batch)
+        .bind(departments[1])
+        .execute(&pool)
+        .await
+        .unwrap();
         assert!(matches!(
             submit(&state, &headers, departments[2]).await,
             Err(ApiError::Conflict(_))
@@ -4089,11 +4170,13 @@ mod tests {
 
         // 4. The limit restarts with the next batch: the first batch has ended, a new one is open.
         place(&pool, first_batch, [-60, -40, -39, -20]).await;
-        sqlx::query("UPDATE application_batches SET max_applications = 1, all_units = TRUE WHERE id = $1")
-            .bind(first_batch)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE application_batches SET max_applications = 1, all_units = TRUE WHERE id = $1",
+        )
+        .bind(first_batch)
+        .execute(&pool)
+        .await
+        .unwrap();
         let second_batch: i64 = sqlx::query_scalar(
             "INSERT INTO application_batches (name, registration_start, registration_end, interview_start, interview_end, max_applications) VALUES ('Batch Kedua', (NOW() AT TIME ZONE 'Asia/Jakarta')::date, (NOW() AT TIME ZONE 'Asia/Jakarta')::date + 5, (NOW() AT TIME ZONE 'Asia/Jakarta')::date + 6, (NOW() AT TIME ZONE 'Asia/Jakarta')::date + 30, 1) RETURNING id",
         )
@@ -4101,13 +4184,12 @@ mod tests {
         .await
         .unwrap();
         let next = submit(&state, &headers, departments[2]).await.unwrap();
-        let next_batch: i64 = sqlx::query_scalar(
-            "SELECT batch_id FROM applications WHERE public_id = $1",
-        )
-        .bind(next["application_id"].as_str().unwrap())
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let next_batch: i64 =
+            sqlx::query_scalar("SELECT batch_id FROM applications WHERE public_id = $1")
+                .bind(next["application_id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(next_batch, second_batch);
         // A fresh unit, so the refusal can only come from the second batch's limit.
         assert!(matches!(

@@ -59,7 +59,9 @@ async fn migrate(pool: &PgPool, files: &FileStore) -> CliResult {
         files.write_at(&relative, &content)?;
         if files.read_blocking(&relative)? != content {
             files.delete_blocking(&relative);
-            return Err(format!("application_documents {id}: file does not match, aborting").into());
+            return Err(
+                format!("application_documents {id}: file does not match, aborting").into(),
+            );
         }
         let updated = sqlx::query(
             "UPDATE application_documents SET storage_path = $1 WHERE id = $2 AND storage_path IS NULL",
@@ -141,9 +143,13 @@ async fn verify(pool: &PgPool, files: &FileStore) -> CliResult {
                 println!("application_documents {id}: {path} unreadable: {error}");
             }
             Ok(bytes) => {
-                if i32::try_from(bytes.len()).ok() != Some(file_size) || !bytes.starts_with(b"%PDF-") {
+                if i32::try_from(bytes.len()).ok() != Some(file_size)
+                    || !bytes.starts_with(b"%PDF-")
+                {
                     problems += 1;
-                    println!("application_documents {id}: {path} has the wrong size or is not a PDF");
+                    println!(
+                        "application_documents {id}: {path} has the wrong size or is not a PDF"
+                    );
                 } else if let Some(copy) = sqlx::query_scalar::<_, Option<Vec<u8>>>(
                     "SELECT content FROM application_documents WHERE id = $1",
                 )
@@ -153,7 +159,9 @@ async fn verify(pool: &PgPool, files: &FileStore) -> CliResult {
                 {
                     if copy != bytes {
                         problems += 1;
-                        println!("application_documents {id}: {path} differs from the database copy");
+                        println!(
+                            "application_documents {id}: {path} differs from the database copy"
+                        );
                     }
                 }
             }
@@ -244,10 +252,12 @@ async fn clear_database_copies(pool: &PgPool, files: &FileStore) -> CliResult {
             .fetch_one(pool)
             .await?;
             if copy.is_some() && files.read_blocking(&path).ok() == copy {
-                sqlx::query(&format!("UPDATE {table} SET profile_photo = NULL WHERE id = $1"))
-                    .bind(id)
-                    .execute(pool)
-                    .await?;
+                sqlx::query(&format!(
+                    "UPDATE {table} SET profile_photo = NULL WHERE id = $1"
+                ))
+                .bind(id)
+                .execute(pool)
+                .await?;
                 cleared += 1;
             } else {
                 skipped += 1;

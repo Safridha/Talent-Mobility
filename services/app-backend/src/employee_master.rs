@@ -27,7 +27,11 @@ fn master_name(value: &str) -> Result<String, ApiError> {
     Ok(name)
 }
 
-fn master_write_error(error: sqlx::Error, duplicate: &'static str, in_use: &'static str) -> ApiError {
+fn master_write_error(
+    error: sqlx::Error,
+    duplicate: &'static str,
+    in_use: &'static str,
+) -> ApiError {
     if is_unique_violation(&error) {
         ApiError::Conflict(duplicate)
     } else if is_foreign_key_violation(&error) {
@@ -78,14 +82,25 @@ pub(super) async fn admin_create_employee_division(
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let name = master_name(&request.name)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let id = sqlx::query_scalar::<_, i64>("INSERT INTO employee_divisions (name) VALUES ($1) RETURNING id")
-        .bind(&name)
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(|error| master_write_error(error, "Divisi sudah ada.", "Divisi tidak dapat disimpan."))?;
-    record_admin_audit(&mut transaction, admin.id, "create", "employee_division", &id.to_string(), json!({ "name": name }))
-        .await
-        .map_err(internal_error)?;
+    let id = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO employee_divisions (name) VALUES ($1) RETURNING id",
+    )
+    .bind(&name)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|error| {
+        master_write_error(error, "Divisi sudah ada.", "Divisi tidak dapat disimpan.")
+    })?;
+    record_admin_audit(
+        &mut transaction,
+        admin.id,
+        "create",
+        "employee_division",
+        &id.to_string(),
+        json!({ "name": name }),
+    )
+    .await
+    .map_err(internal_error)?;
     transaction.commit().await.map_err(internal_error)?;
     Ok(Json(json!({ "message": "Divisi ditambahkan.", "id": id })))
 }
@@ -105,13 +120,26 @@ pub(super) async fn admin_update_employee_division(
         .bind(id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| master_write_error(error, "Divisi dengan nama itu sudah ada.", "Divisi tidak dapat disimpan."))?;
+        .map_err(|error| {
+            master_write_error(
+                error,
+                "Divisi dengan nama itu sudah ada.",
+                "Divisi tidak dapat disimpan.",
+            )
+        })?;
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Divisi tidak ditemukan."));
     }
-    record_admin_audit(&mut transaction, admin.id, "update", "employee_division", &id.to_string(), json!({ "name": name }))
-        .await
-        .map_err(internal_error)?;
+    record_admin_audit(
+        &mut transaction,
+        admin.id,
+        "update",
+        "employee_division",
+        &id.to_string(),
+        json!({ "name": name }),
+    )
+    .await
+    .map_err(internal_error)?;
     transaction.commit().await.map_err(internal_error)?;
     Ok(Json(json!({ "message": "Divisi diperbarui." })))
 }
@@ -128,13 +156,26 @@ pub(super) async fn admin_delete_employee_division(
         .bind(id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| master_write_error(error, "Divisi sudah ada.", "Divisi masih memiliki departemen atau dipakai akun pelamar."))?;
+        .map_err(|error| {
+            master_write_error(
+                error,
+                "Divisi sudah ada.",
+                "Divisi masih memiliki departemen atau dipakai akun pelamar.",
+            )
+        })?;
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Divisi tidak ditemukan."));
     }
-    record_admin_audit(&mut transaction, admin.id, "delete", "employee_division", &id.to_string(), json!({}))
-        .await
-        .map_err(internal_error)?;
+    record_admin_audit(
+        &mut transaction,
+        admin.id,
+        "delete",
+        "employee_division",
+        &id.to_string(),
+        json!({}),
+    )
+    .await
+    .map_err(internal_error)?;
     transaction.commit().await.map_err(internal_error)?;
     Ok(Json(json!({ "message": "Divisi dihapus." })))
 }
@@ -155,12 +196,27 @@ pub(super) async fn admin_create_employee_department(
     .bind(&name)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| master_write_error(error, "Departemen sudah ada di divisi ini.", "Divisi tidak ditemukan."))?;
-    record_admin_audit(&mut transaction, admin.id, "create", "employee_department", &id.to_string(), json!({ "name": name, "division_id": request.division_id }))
-        .await
-        .map_err(internal_error)?;
+    .map_err(|error| {
+        master_write_error(
+            error,
+            "Departemen sudah ada di divisi ini.",
+            "Divisi tidak ditemukan.",
+        )
+    })?;
+    record_admin_audit(
+        &mut transaction,
+        admin.id,
+        "create",
+        "employee_department",
+        &id.to_string(),
+        json!({ "name": name, "division_id": request.division_id }),
+    )
+    .await
+    .map_err(internal_error)?;
     transaction.commit().await.map_err(internal_error)?;
-    Ok(Json(json!({ "message": "Departemen ditambahkan.", "id": id })))
+    Ok(Json(
+        json!({ "message": "Departemen ditambahkan.", "id": id }),
+    ))
 }
 
 pub(super) async fn admin_update_employee_department(
@@ -173,25 +229,33 @@ pub(super) async fn admin_update_employee_department(
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let name = master_name(&request.name)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let result = sqlx::query("UPDATE employee_departments SET name = $1, division_id = $2 WHERE id = $3")
-        .bind(&name)
-        .bind(request.division_id)
-        .bind(id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| {
-            master_write_error(
-                error,
-                "Departemen dengan nama itu sudah ada di divisi tersebut.",
-                "Departemen masih dipakai akun pelamar, divisinya tidak dapat dipindahkan.",
-            )
-        })?;
+    let result =
+        sqlx::query("UPDATE employee_departments SET name = $1, division_id = $2 WHERE id = $3")
+            .bind(&name)
+            .bind(request.division_id)
+            .bind(id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(|error| {
+                master_write_error(
+                    error,
+                    "Departemen dengan nama itu sudah ada di divisi tersebut.",
+                    "Departemen masih dipakai akun pelamar, divisinya tidak dapat dipindahkan.",
+                )
+            })?;
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Departemen tidak ditemukan."));
     }
-    record_admin_audit(&mut transaction, admin.id, "update", "employee_department", &id.to_string(), json!({ "name": name, "division_id": request.division_id }))
-        .await
-        .map_err(internal_error)?;
+    record_admin_audit(
+        &mut transaction,
+        admin.id,
+        "update",
+        "employee_department",
+        &id.to_string(),
+        json!({ "name": name, "division_id": request.division_id }),
+    )
+    .await
+    .map_err(internal_error)?;
     transaction.commit().await.map_err(internal_error)?;
     Ok(Json(json!({ "message": "Departemen diperbarui." })))
 }
@@ -208,13 +272,26 @@ pub(super) async fn admin_delete_employee_department(
         .bind(id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| master_write_error(error, "Departemen sudah ada.", "Departemen masih memiliki biro atau dipakai akun pelamar."))?;
+        .map_err(|error| {
+            master_write_error(
+                error,
+                "Departemen sudah ada.",
+                "Departemen masih memiliki biro atau dipakai akun pelamar.",
+            )
+        })?;
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Departemen tidak ditemukan."));
     }
-    record_admin_audit(&mut transaction, admin.id, "delete", "employee_department", &id.to_string(), json!({}))
-        .await
-        .map_err(internal_error)?;
+    record_admin_audit(
+        &mut transaction,
+        admin.id,
+        "delete",
+        "employee_department",
+        &id.to_string(),
+        json!({}),
+    )
+    .await
+    .map_err(internal_error)?;
     transaction.commit().await.map_err(internal_error)?;
     Ok(Json(json!({ "message": "Departemen dihapus." })))
 }
@@ -269,10 +346,23 @@ pub(super) async fn admin_create_employee_bureau(
     .bind(&name)
     .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| master_write_error(error, "Biro sudah ada di departemen ini.", "Departemen tidak ditemukan."))?;
-    record_admin_audit(&mut transaction, admin.id, "create", "employee_bureau", &id.to_string(), json!({ "name": name, "department_id": request.department_id }))
-        .await
-        .map_err(internal_error)?;
+    .map_err(|error| {
+        master_write_error(
+            error,
+            "Biro sudah ada di departemen ini.",
+            "Departemen tidak ditemukan.",
+        )
+    })?;
+    record_admin_audit(
+        &mut transaction,
+        admin.id,
+        "create",
+        "employee_bureau",
+        &id.to_string(),
+        json!({ "name": name, "department_id": request.department_id }),
+    )
+    .await
+    .map_err(internal_error)?;
     transaction.commit().await.map_err(internal_error)?;
     Ok(Json(json!({ "message": "Biro ditambahkan.", "id": id })))
 }
@@ -287,25 +377,33 @@ pub(super) async fn admin_update_employee_bureau(
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let name = master_name(&request.name)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let result = sqlx::query("UPDATE employee_bureaus SET name = $1, department_id = $2 WHERE id = $3")
-        .bind(&name)
-        .bind(request.department_id)
-        .bind(id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| {
-            master_write_error(
-                error,
-                "Biro dengan nama itu sudah ada di departemen tersebut.",
-                "Biro masih dipakai akun pelamar, departemennya tidak dapat dipindahkan.",
-            )
-        })?;
+    let result =
+        sqlx::query("UPDATE employee_bureaus SET name = $1, department_id = $2 WHERE id = $3")
+            .bind(&name)
+            .bind(request.department_id)
+            .bind(id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(|error| {
+                master_write_error(
+                    error,
+                    "Biro dengan nama itu sudah ada di departemen tersebut.",
+                    "Biro masih dipakai akun pelamar, departemennya tidak dapat dipindahkan.",
+                )
+            })?;
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Biro tidak ditemukan."));
     }
-    record_admin_audit(&mut transaction, admin.id, "update", "employee_bureau", &id.to_string(), json!({ "name": name, "department_id": request.department_id }))
-        .await
-        .map_err(internal_error)?;
+    record_admin_audit(
+        &mut transaction,
+        admin.id,
+        "update",
+        "employee_bureau",
+        &id.to_string(),
+        json!({ "name": name, "department_id": request.department_id }),
+    )
+    .await
+    .map_err(internal_error)?;
     transaction.commit().await.map_err(internal_error)?;
     Ok(Json(json!({ "message": "Biro diperbarui." })))
 }
@@ -322,13 +420,22 @@ pub(super) async fn admin_delete_employee_bureau(
         .bind(id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| master_write_error(error, "Biro sudah ada.", "Biro masih dipakai akun pelamar."))?;
+        .map_err(|error| {
+            master_write_error(error, "Biro sudah ada.", "Biro masih dipakai akun pelamar.")
+        })?;
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Biro tidak ditemukan."));
     }
-    record_admin_audit(&mut transaction, admin.id, "delete", "employee_bureau", &id.to_string(), json!({}))
-        .await
-        .map_err(internal_error)?;
+    record_admin_audit(
+        &mut transaction,
+        admin.id,
+        "delete",
+        "employee_bureau",
+        &id.to_string(),
+        json!({}),
+    )
+    .await
+    .map_err(internal_error)?;
     transaction.commit().await.map_err(internal_error)?;
     Ok(Json(json!({ "message": "Biro dihapus." })))
 }

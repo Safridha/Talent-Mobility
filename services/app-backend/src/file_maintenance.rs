@@ -143,7 +143,10 @@ pub(crate) async fn sweep_orphans(
     for path in &referenced {
         if !on_disk_set.contains(path) {
             report.missing += 1;
-            tracing::error!(path, "a row refers to a stored file that is missing on disk");
+            tracing::error!(
+                path,
+                "a row refers to a stored file that is missing on disk"
+            );
         }
     }
 

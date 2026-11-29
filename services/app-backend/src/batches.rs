@@ -919,7 +919,9 @@ mod tests {
                 .unwrap();
             assert_eq!((found, limit), (batch_id, Some(3)));
             // Jobs without a department are fine while every unit is open.
-            assert!(registration_batch_for_department(&pool, None, None).await.is_ok());
+            assert!(registration_batch_for_department(&pool, None, None)
+                .await
+                .is_ok());
 
             sqlx::query("UPDATE application_batches SET all_units = FALSE WHERE id = $1")
                 .bind(batch_id)
@@ -934,9 +936,11 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-            assert!(registration_batch_for_department(&pool, Some(open_unit), None)
-                .await
-                .is_ok());
+            assert!(
+                registration_batch_for_department(&pool, Some(open_unit), None)
+                    .await
+                    .is_ok()
+            );
             assert!(matches!(
                 registration_batch_for_department(&pool, Some(closed_unit), None).await,
                 Err(ApiError::Conflict(_))
@@ -959,9 +963,11 @@ mod tests {
             ));
             // The last registration day still counts as open.
             place_batch(&pool, batch_id, [-5, 0, 1, 20]).await;
-            assert!(registration_batch_for_department(&pool, Some(open_unit), None)
-                .await
-                .is_ok());
+            assert!(
+                registration_batch_for_department(&pool, Some(open_unit), None)
+                    .await
+                    .is_ok()
+            );
         }
 
         #[sqlx::test(migrations = "./migrations")]
@@ -988,12 +994,14 @@ mod tests {
                 .execute(&pool)
                 .await
                 .unwrap();
-            sqlx::query("INSERT INTO application_batch_bureaus (batch_id, bureau_id) VALUES ($1, $2)")
-                .bind(batch_id)
-                .bind(open_bureau)
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO application_batch_bureaus (batch_id, bureau_id) VALUES ($1, $2)",
+            )
+            .bind(batch_id)
+            .bind(open_bureau)
+            .execute(&pool)
+            .await
+            .unwrap();
 
             // Only the chosen biro is open; the department itself and its other biro are not.
             assert!(
@@ -1031,7 +1039,9 @@ mod tests {
             // Still running (interview period ends today): editable.
             place_batch(&pool, batch_id, [-60, -40, -39, 0]).await;
             let mut transaction = pool.begin().await.unwrap();
-            assert!(ensure_batch_editable(&mut transaction, batch_id).await.is_ok());
+            assert!(ensure_batch_editable(&mut transaction, batch_id)
+                .await
+                .is_ok());
             transaction.rollback().await.unwrap();
 
             // The day after the interview period ended: locked.

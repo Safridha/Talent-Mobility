@@ -128,7 +128,10 @@ mod tests {
         let entries = vec![
             ("cv.pdf".to_owned(), b"%PDF-1.7\nfirst".to_vec()),
             ("cover-letter.pdf".to_owned(), Vec::new()),
-            ("supporting-document-9.pdf".to_owned(), vec![0u8, 255, 7, 42]),
+            (
+                "supporting-document-9.pdf".to_owned(),
+                vec![0u8, 255, 7, 42],
+            ),
         ];
         let zip = build_stored_zip(&entries).unwrap();
         // Lets a human run a real unzip tool against the output: ZIP_TEST_OUT=/path/archive.zip cargo test
@@ -152,7 +155,10 @@ mod tests {
             let uncompressed = read_u32(&zip, cursor + 24) as usize;
             let name_length = read_u16(&zip, cursor + 28) as usize;
             let local_offset = read_u32(&zip, cursor + 42) as usize;
-            assert_eq!(&zip[cursor + 46..cursor + 46 + name_length], name.as_bytes());
+            assert_eq!(
+                &zip[cursor + 46..cursor + 46 + name_length],
+                name.as_bytes()
+            );
             assert_eq!(compressed, data.len());
             assert_eq!(uncompressed, data.len());
             assert_eq!(crc, crc32(data));

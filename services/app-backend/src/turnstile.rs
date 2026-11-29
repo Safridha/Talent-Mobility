@@ -88,7 +88,9 @@ mod tests {
     #[test]
     fn only_an_explicit_success_passes() {
         assert!(is_success(r#"{"success":true,"challenge_ts":"x"}"#));
-        assert!(!is_success(r#"{"success":false,"error-codes":["invalid-input-response"]}"#));
+        assert!(!is_success(
+            r#"{"success":false,"error-codes":["invalid-input-response"]}"#
+        ));
         assert!(!is_success(r#"{"error-codes":[]}"#));
         assert!(!is_success("not json"));
         assert!(!is_success(""));

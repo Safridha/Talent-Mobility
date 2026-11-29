@@ -114,11 +114,10 @@ pub(super) fn replayed_headers() -> HeaderMap {
 
 /// Keys only need to outlive client retries; drop them after two days.
 pub(super) async fn purge_expired_idempotency_keys(pool: &PgPool) {
-    if let Err(error) = sqlx::query(
-        "DELETE FROM idempotency_keys WHERE created_at < NOW() - INTERVAL '48 hours'",
-    )
-    .execute(pool)
-    .await
+    if let Err(error) =
+        sqlx::query("DELETE FROM idempotency_keys WHERE created_at < NOW() - INTERVAL '48 hours'")
+            .execute(pool)
+            .await
     {
         tracing::warn!(?error, "Could not purge expired idempotency keys");
     }
@@ -138,7 +137,9 @@ mod tests {
     fn idempotency_key_is_optional_and_validated() {
         assert_eq!(read_idempotency_key(&HeaderMap::new()).unwrap(), None);
         assert_eq!(
-            read_idempotency_key(&headers_with("0b2f6d1e-5c1a-4a52-9d2e-7f3b8c1d2e3f")).unwrap().as_deref(),
+            read_idempotency_key(&headers_with("0b2f6d1e-5c1a-4a52-9d2e-7f3b8c1d2e3f"))
+                .unwrap()
+                .as_deref(),
             Some("0b2f6d1e-5c1a-4a52-9d2e-7f3b8c1d2e3f")
         );
         assert!(read_idempotency_key(&headers_with("short")).is_err());

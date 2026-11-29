@@ -79,7 +79,10 @@ async fn deleting_an_account_queues_its_files_and_the_worker_removes_them(pool: 
     let files = temporary_store();
     let (applicant_id, application_id) = applicant_with_application(&pool).await;
     let document = add_document(&pool, &files, application_id).await;
-    let photo = files.save("avatars", "img", b"photo".to_vec()).await.unwrap();
+    let photo = files
+        .save("avatars", "img", b"photo".to_vec())
+        .await
+        .unwrap();
     sqlx::query(
         "UPDATE applicants SET profile_photo_path = $1, profile_photo_content_type = 'image/png' WHERE id = $2",
     )
@@ -97,7 +100,10 @@ async fn deleting_an_account_queues_its_files_and_the_worker_removes_them(pool: 
         .await
         .unwrap();
     assert_eq!(queued(&pool).await, 2);
-    assert!(files.read(&document).await.is_ok(), "not deleted before the worker runs");
+    assert!(
+        files.read(&document).await.is_ok(),
+        "not deleted before the worker runs"
+    );
 
     assert_eq!(process_deletion_queue(&pool, &files).await.unwrap(), 2);
     assert_eq!(queued(&pool).await, 0);
@@ -162,7 +168,10 @@ async fn sweeper_removes_only_unreferenced_files_and_respects_age_and_guard(pool
         .unwrap();
     assert_eq!((report.orphans, report.deleted), (1, 1));
     assert!(files.read(&orphan).await.is_err());
-    assert!(files.read(&referenced).await.is_ok(), "referenced file is never touched");
+    assert!(
+        files.read(&referenced).await.is_ok(),
+        "referenced file is never touched"
+    );
 
     // A row whose file vanished is reported, not "repaired".
     files.delete_blocking(&referenced);
@@ -178,10 +187,17 @@ async fn sweeper_removes_only_unreferenced_files_and_respects_age_and_guard(pool
     let report = sweep_orphans(&pool, &files, Duration::ZERO, true, true)
         .await
         .unwrap();
-    assert_eq!((report.orphans, report.deleted), (40, 0), "guard must refuse");
+    assert_eq!(
+        (report.orphans, report.deleted),
+        (40, 0),
+        "guard must refuse"
+    );
     let report = sweep_orphans(&pool, &files, Duration::ZERO, true, false)
         .await
         .unwrap();
-    assert_eq!(report.deleted, 40, "a manual run without the guard may proceed");
+    assert_eq!(
+        report.deleted, 40,
+        "a manual run without the guard may proceed"
+    );
     let _ = fs::remove_dir_all(files.root());
 }

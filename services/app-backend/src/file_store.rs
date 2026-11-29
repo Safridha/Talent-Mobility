@@ -238,7 +238,14 @@ mod tests {
     #[tokio::test]
     async fn paths_that_escape_the_root_are_rejected() {
         let store = temporary_store();
-        for bad in ["", "../x", "a/../../x", "/etc/passwd", "C:\\x", "a/./b/../c"] {
+        for bad in [
+            "",
+            "../x",
+            "a/../../x",
+            "/etc/passwd",
+            "C:\\x",
+            "a/./b/../c",
+        ] {
             assert!(store.read(bad).await.is_err(), "{bad:?} should be rejected");
         }
     }

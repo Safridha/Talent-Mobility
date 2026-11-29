@@ -105,11 +105,10 @@ async fn batch_limit_must_be_positive_and_dates_must_be_ordered(pool: PgPool) {
         .await;
     assert!(zero_limit.is_err(), "the limit must remain positive");
 
-    let interview_before_registration_end = sqlx::query(
-        "UPDATE application_batches SET interview_start = registration_end",
-    )
-    .execute(&pool)
-    .await;
+    let interview_before_registration_end =
+        sqlx::query("UPDATE application_batches SET interview_start = registration_end")
+            .execute(&pool)
+            .await;
     assert!(
         interview_before_registration_end.is_err(),
         "interviews must start after registration closes"
