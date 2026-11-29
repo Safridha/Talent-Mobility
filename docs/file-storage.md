@@ -8,7 +8,7 @@ Sebelumnya file disimpan di database (kolom `content` dan `profile_photo`, BYTEA
 
 - **Unggah**: file ditulis ke disk (tulis ke file sementara, `fsync`, lalu rename), baru barisnya disimpan. Bila transaksi gagal, file ikut dihapus (`PendingFiles`).
 - **Baca**: dari file bila baris punya path; bila tidak ada atau tidak terbaca, jatuh ke salinan di database bila masih ada. Baris lama (belum dimigrasi) tetap terbaca dari database.
-- **`KEEP_DB_COPY`** (default `true`): unggahan baru juga disalin ke database. Ini jaring pengaman rollback ke image lama. Setelah versi baru stabil dan volume terbackup, set `false` di `.env.docker`.
+- **`KEEP_DB_COPY`** (default `true`): unggahan baru juga disalin ke database. Ini jaring pengaman rollback ke image lama. Setelah versi baru stabil dan volume terbackup, set `false` di `.env.production`.
 - **Tanpa file yatim** (migrasi `0048` + `file_maintenance.rs`):
   - Trigger database mencatat path file ke `stored_file_deletions` setiap baris penunjuk dihapus (termasuk cascade) atau diganti, dalam transaksi yang sama. Pekerja latar belakang (tiap 60 detik) menghapus file lalu catatannya.
   - Penyapu otomatis (tiap 6 jam) menghapus file yang tidak dirujuk baris mana pun dan berumur lebih dari 24 jam (sisa upload yang prosesnya mati). Ia menolak menghapus bila yatimnya lebih dari 25 file dan 10% dari semua file (tanda salah database), dan mencatat error bila ada baris yang file-nya hilang.

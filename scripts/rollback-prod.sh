@@ -1,37 +1,35 @@
 #!/usr/bin/env bash
-# Rollback TALENT-MOBILITY produksi ke versi sebelumnya (tag rilis atau commit), memakai image bertag versi yang masih tersimpan.
+# Rollback PRODUKSI ke versi sebelumnya (tag rilis atau commit) memakai image bertag versi yang masih tersimpan.
+# Mesin rilis standar: identik di SuperApp, ProActPAL, dan Talent-Mobility (beda aplikasi = scripts/release.conf).
 #
-#   wsl -d Ubuntu-24.04 -u root -- bash /mnt/d/talentMobility/Talent-Mobility/scripts/rollback-prod.sh v2026.11.29 [--yes] [--dry-run]
+#   .\scripts\rollback-prod.ps1 v2026.11.27 [--yes] [--dry-run]       (PowerShell; memanggil skrip ini di WSL)
+#   bash scripts/rollback-prod.sh v2026.11.27 [--yes] [--dry-run]     (langsung di WSL)
 #
-# Hanya mengganti image service app; database dan volume file tidak disentuh.
-# CATATAN: migrasi database TIDAK dikembalikan (0047 dan 0048 bersifat aditif sehingga image lama tetap bisa berjalan,
-# tetapi file yang diunggah sesudah KEEP_DB_COPY=false hanya ada di volume). Untuk memulihkan data, ikuti D:\backups\README.md.
+# Hanya mengganti image service aplikasi; database dan volume tidak disentuh.
+# CATATAN: migrasi database TIDAK dikembalikan. Bila rilis yang dibatalkan mengubah skema atau data, pulihkan dari backup
+# (D:\backups\<app>\predeploy atau auto\monthly) sesuai D:\backups\README.md.
 set -Eeuo pipefail
+# shellcheck disable=SC1091
+source "$(dirname "${BASH_SOURCE[0]}")/release-lib.sh"
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO"
 TARGET="" YES=0 DRY=0
 for a in "$@"; do
   case "$a" in
     --yes) YES=1 ;; --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     -*) echo "Opsi tidak dikenal: $a" >&2; exit 2 ;;
     *) TARGET="$a" ;;
   esac
 done
 [ -n "$TARGET" ] || { echo "Pemakaian: rollback-prod.sh <tag|sha> [--yes] [--dry-run]" >&2; exit 2; }
 
-die() { printf 'GAGAL: %s\n' "$*" >&2; exit 1; }
-GIT=git.exe; command -v "$GIT" >/dev/null 2>&1 || GIT=git
-g() { "$GIT" "$@" | tr -d '\r'; }
-compose() { docker compose --env-file .env.docker "$@"; }
-
-[ -f .env.docker ] || die ".env.docker tidak ada."
+require_prod_env
 SHA="$(g rev-parse --short "$TARGET^{commit}" 2>/dev/null)" || die "'$TARGET' bukan tag/commit yang dikenal."
-docker image inspect "talent-mobility-app:$SHA" >/dev/null 2>&1 || die "Image talent-mobility-app:$SHA tidak tersimpan (dibangun sebelum image bertag versi, atau sudah dibersihkan)."
-CURRENT="$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' talent-mobility-app-1 2>/dev/null || true)"
-echo "Versi berjalan: ${CURRENT:-(tanpa label)}  ->  rollback ke: $SHA ($TARGET)"
-export IMAGE_TAG="$SHA"
+for img in "${ROLLBACK_IMAGES[@]}"; do
+  docker image inspect "$img:$SHA" >/dev/null 2>&1 || die "Image $img:$SHA tidak tersimpan (dibangun sebelum image bertag versi, atau sudah dibersihkan)."
+done
+echo "Versi berjalan: $(app_running_version)  ->  rollback ke: $SHA ($TARGET)"
+export GIT_SHA="$SHA" IMAGE_TAG="$SHA"
 compose config --quiet || die "compose config tidak valid."
 if [ "$DRY" = 1 ]; then echo "DRY RUN: pemeriksaan lolos, tidak ada yang diubah."; exit 0; fi
 if [ "$YES" = 0 ]; then
@@ -39,12 +37,7 @@ if [ "$YES" = 0 ]; then
   read -r -p "Ketik 'ya' untuk rollback: " ans; [ "$ans" = ya ] || die "Dibatalkan."
 fi
 
-compose up -d --no-deps --no-build app || die "up gagal."
-APP_PORT="$(sed -n 's/^APP_PORT=//p' .env.docker | head -n1 | tr -d "\"'\r")"; APP_PORT="${APP_PORT:-8000}"
-for _ in $(seq 1 40); do
-  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$APP_PORT/api/batches/current" || true)"
-  if [ "$code" = 200 ]; then compose ps app; echo "Rollback ke $SHA sehat."; exit 0; fi
-  sleep 3
-done
-compose logs --tail=40 app || true
+compose up -d "${UP_FLAGS[@]}" --no-build "${UP_SERVICES[@]}" || die "up gagal."
+if wait_healthy; then compose ps || true; echo "Rollback ke $SHA sehat."; exit 0; fi
+compose logs --tail=40 "${LOG_SERVICE:-${UP_SERVICES[0]:-}}" 2>/dev/null || true
 die "Rollback ke $SHA tidak sehat. Cek log di atas."

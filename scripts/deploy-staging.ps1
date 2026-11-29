@@ -10,7 +10,7 @@
 Initialize-StagingEnv
 
 # Pagar: staging menolak berjalan bila memakai alamat, rahasia, atau nama image yang sama dengan produksi.
-$prodEnv = Join-Path $root '.env.docker'
+$prodEnv = Join-Path $root '.env.production'
 $stagingUrl = Get-EnvValue $envFile 'STAGING_PUBLIC_URL'
 if (-not $stagingUrl) { throw 'STAGING_PUBLIC_URL kosong di .env.staging.' }
 if ($stagingUrl.TrimEnd('/') -eq (Get-EnvValue $prodEnv 'APP_PUBLIC_URL').TrimEnd('/')) {

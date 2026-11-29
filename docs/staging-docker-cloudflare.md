@@ -20,7 +20,7 @@ File: [`compose.staging.yaml`](../compose.staging.yaml), [`compose.staging.tunne
 |---|---|---|
 | Project / volume | `talent-mobility` / `postgres-data` | `talent-mobility-staging` / `staging-data` |
 | Image | `talent-mobility-app` | `talent-mobility-staging-app` |
-| Rahasia | `.env.docker` | `.env.staging` (acak otomatis, gitignored) |
+| Rahasia | `.env.production` | `.env.staging` (acak otomatis, gitignored) |
 | Alamat | `emtopro.4connectivity.my.id` | `emtopro-staging.4connectivity.my.id` |
 | Cloudflare Turnstile | aktif | **dimatikan** (tanpa widget, tanpa verifikasi) |
 | Push notification | VAPID aktif | **tanpa VAPID**: tidak pernah mengirim push ke perangkat sungguhan |
@@ -92,4 +92,4 @@ tunnel), sehingga salinan data produksi tidak pernah ditimpa.
 2. `.\scripts\deploy-staging.ps1`, lalu `.\scripts\staging-refresh.ps1` bila perubahan menyentuh migrasi atau data.
    Periksa tampilan di staging.
 3. Backup DB produksi bila ada migrasi: `& 'D:\backups\_shared\Invoke-PgBackup.ps1' -App talent-mobility -Mode predeploy` (hasil di `D:\backups\talent-mobility\predeploy`, retensi 3; lihat `D:\backups\README.md`), lalu deploy seperti biasa
-   (`docker compose --env-file .env.docker up -d --build app`).
+   (`docker compose --env-file .env.production up -d --build app`).
