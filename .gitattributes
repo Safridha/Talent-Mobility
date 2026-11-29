@@ -10,3 +10,6 @@
 *.toml text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+
+# Skrip shell harus LF di semua checkout: bash tidak bisa menjalankan skrip berakhiran CRLF (scripts/deploy-prod.sh, rollback-prod.sh).
+*.sh text eol=lf
