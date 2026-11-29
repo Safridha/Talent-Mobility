@@ -1,26 +1,48 @@
+# CI Talent-Mobility: frontend (lint, typecheck, build) dan backend Rust (format, tes + tes database).
+# Hanya pemeriksaan (tanpa deploy, tanpa rahasia): deploy tetap manual lewat docker compose di server.
+# Berjalan pada push ke main, pull request, dan manual (Actions > CI > Run workflow).
 name: CI
 
 on:
-  pull_request:
   push:
+    branches: [main, 'ci/**']   # 'ci/**' sementara, hanya untuk menguji workflow ini
+  pull_request:
+  workflow_dispatch:
+
+# Run baru pada cabang/PR yang sama membatalkan run lama yang belum selesai.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+
 jobs:
   frontend:
+    name: Frontend (lint, typecheck, build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
+
+      # `npm run check` = lint (oxlint) + typecheck (tsc) + build (vite).
       - run: npm ci
       - run: npm run check
 
   backend:
+    name: Backend (rustfmt, tes, tes database)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -36,12 +58,19 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
+      # Hanya untuk tes: Postgres sekali pakai di service container di atas.
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/talent_mobility_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+
+      # Cache dependency + hasil kompilasi (kunci mengikuti Cargo.lock).
+      - uses: Swatinem/rust-cache@v2
+
       - run: cargo fmt --all -- --check
-      - run: cargo test --workspace
-      - run: cargo test -p app-backend --features postgres-migration-tests --test migrations
+
+      # Semua tes backend, termasuk tes database sqlx (migrasi, antrean penghapusan file, penyapu file yatim).
+      - run: cargo test -p app-backend --features postgres-migration-tests
