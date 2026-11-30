@@ -1688,10 +1688,15 @@ button, a, .admin-tab, .admin-bottom-nav-item { -webkit-tap-highlight-color: tra
 .batch-banner-steps li.is-done, .batch-banner-steps li.is-current { color: #1e293b; }
 .batch-banner-step-date { color: #64748b; font-size: 11px; font-weight: 500; line-height: 1.35; }
 .batch-banner-steps li.is-current .batch-banner-step-date { color: var(--batch-accent); font-weight: 600; }
-.batch-banner-copy { display: grid; gap: 3px; }
-.batch-banner-copy p { margin: 0; color: #52627b; font-size: 13px; line-height: 1.5; }
-.batch-banner-copy p:first-child { color: #334155; font-weight: 600; }
-@media (max-width: 600px) { .batch-banner { padding: 14px 14px; } .batch-banner-steps li, .batch-banner-step-date { font-size: 10px; } }
+.batch-banner-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; margin-top: 4px; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+.batch-banner-copy { display: grid; gap: 2px; min-width: 0; }
+.batch-banner-summary { margin: 0; color: #1e293b; font-size: 13px; font-weight: 600; line-height: 1.45; }
+.batch-banner-note { margin: 0; color: #52627b; font-size: 12.5px; line-height: 1.45; }
+.batch-banner-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.batch-banner-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid #dbe3ef; border-radius: 999px; background: white; color: #475569; font-size: 12px; font-weight: 500; line-height: 1.3; }
+.batch-banner-chip svg { flex: none; opacity: 0.85; }
+.batch-banner-chip.is-accent { border-color: color-mix(in srgb, var(--batch-accent) 22%, transparent); background: var(--batch-soft); color: var(--batch-accent); font-weight: 600; }
+@media (max-width: 600px) { .batch-banner { padding: 14px 14px; } .batch-banner-steps li, .batch-banner-step-date { font-size: 10px; } .batch-banner-footer { padding: 10px 12px; } .batch-banner-chip { font-size: 11.5px; } }
 
 /* ===== Admin: batch periode ===== */
 .admin-batch-panel .admin-table-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }

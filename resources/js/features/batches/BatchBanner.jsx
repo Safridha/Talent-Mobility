@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarDays, Hourglass, Lock } from 'lucide-react'
+import { Building2, CalendarClock, CalendarDays, Clock, Hourglass, Lock } from 'lucide-react'
 import { daysBetween, formatBatchDate, formatBatchRange } from './batchFormat'
 
 const STEPS = ['Pendaftaran', 'Seleksi dan wawancara', 'Selesai']
@@ -22,11 +22,19 @@ function describe(data) {
       step: 0,
       badge: 'Pendaftaran dibuka',
       title: `${batch.name} sedang dibuka`,
-      lines: [
-        `Pendaftaran aktif pada ${formatBatchRange(batch.registration_start, batch.registration_end)}.`,
-        batch.all_units ? 'Semua unit kerja dibuka untuk batch ini.' : 'Hanya unit kerja tertentu yang dibuka untuk batch ini.',
-        daysLeft === 0 ? 'Hari ini adalah hari terakhir pendaftaran.' : `Sisa ${daysLeft} hari lagi untuk mendaftar.`,
+      summary: `Pendaftaran aktif pada ${formatBatchRange(batch.registration_start, batch.registration_end)}.`,
+      meta: [
+        {
+          icon: Building2,
+          text: batch.all_units ? 'Semua unit kerja dibuka untuk batch ini' : 'Hanya unit kerja tertentu yang dibuka',
+        },
+        {
+          icon: Clock,
+          text: daysLeft === 0 ? 'Hari terakhir pendaftaran' : `Sisa ${daysLeft} hari lagi untuk mendaftar`,
+          accent: true,
+        },
       ],
+      notes: [],
     }
   }
   if (phase === 'selection') {
@@ -36,25 +44,27 @@ function describe(data) {
       step: 1,
       badge: 'Seleksi dan wawancara',
       title: `Pendaftaran ${batch.name} sudah berakhir`,
-      lines: [
-        `Sedang berlangsung proses seleksi & wawancara pada ${formatBatchRange(batch.interview_start, batch.interview_end)}.`,
-        'Unit kerja batch sebelumnya tetap dapat dilihat, tetapi belum dapat dilamar.',
-      ],
+      summary: `Sedang berlangsung proses seleksi & wawancara pada ${formatBatchRange(batch.interview_start, batch.interview_end)}.`,
+      meta: [],
+      notes: ['Unit kerja batch sebelumnya tetap dapat dilihat, tetapi belum dapat dilamar.'],
     }
   }
+  const idleLines = [
+    previous ? `${previous.name} telah selesai pada ${formatBatchDate(previous.interview_end)}.` : null,
+    next
+      ? `${next.name} dijadwalkan dibuka pada ${formatBatchDate(next.registration_start)}.`
+      : 'Pantau halaman ini untuk jadwal pendaftaran berikutnya.',
+    'Unit kerja batch sebelumnya tetap dapat dilihat, tetapi belum dapat dilamar.',
+  ].filter(Boolean)
   return {
     tone: 'idle',
     icon: previous ? Lock : CalendarClock,
     step: previous ? 2 : -1,
     badge: previous ? 'Selesai' : 'Belum dibuka',
     title: 'Batch baru belum dibuka',
-    lines: [
-      previous ? `${previous.name} telah selesai pada ${formatBatchDate(previous.interview_end)}.` : null,
-      next
-        ? `${next.name} dijadwalkan dibuka pada ${formatBatchDate(next.registration_start)}.`
-        : 'Pantau halaman ini untuk jadwal pendaftaran berikutnya.',
-      'Unit kerja batch sebelumnya tetap dapat dilihat, tetapi belum dapat dilamar.',
-    ].filter(Boolean),
+    summary: idleLines[0],
+    meta: [],
+    notes: idleLines.slice(1),
   }
 }
 
@@ -80,8 +90,21 @@ export default function BatchBanner({ data }) {
           </li>
         ))}
       </ol>
-      <div className="batch-banner-copy">
-        {view.lines.map((line) => <p key={line}>{line}</p>)}
+      <div className="batch-banner-footer">
+        <div className="batch-banner-copy">
+          <p className="batch-banner-summary">{view.summary}</p>
+          {view.notes.map((note) => <p className="batch-banner-note" key={note}>{note}</p>)}
+        </div>
+        {view.meta.length > 0 ? (
+          <div className="batch-banner-meta">
+            {view.meta.map(({ icon: MetaIcon, text, accent }) => (
+              <span className={`batch-banner-chip${accent ? ' is-accent' : ''}`} key={text}>
+                <MetaIcon aria-hidden="true" size={14} />
+                <span>{text}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
     </section>
   )
