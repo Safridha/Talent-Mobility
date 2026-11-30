@@ -1,4 +1,4 @@
-import { Building2, CalendarClock, CalendarDays, Clock, Hourglass, Lock } from 'lucide-react'
+import { CalendarClock, CalendarDays, Hourglass, Lock } from 'lucide-react'
 import { daysBetween, formatBatchDate, formatBatchRange } from './batchFormat'
 
 const STEPS = ['Pendaftaran', 'Seleksi dan wawancara', 'Selesai']
@@ -22,19 +22,13 @@ function describe(data) {
       step: 0,
       badge: 'Pendaftaran dibuka',
       title: `${batch.name} sedang dibuka`,
-      summary: `Pendaftaran aktif pada ${formatBatchRange(batch.registration_start, batch.registration_end)}.`,
-      meta: [
-        {
-          icon: Building2,
-          text: batch.all_units ? 'Semua unit kerja dibuka untuk batch ini' : 'Hanya unit kerja tertentu yang dibuka',
-        },
-        {
-          icon: Clock,
-          text: daysLeft === 0 ? 'Hari terakhir pendaftaran' : `Sisa ${daysLeft} hari lagi untuk mendaftar`,
-          accent: true,
-        },
-      ],
-      notes: [],
+      stepInfo: {
+        0: [
+          { text: batch.all_units ? 'Semua unit kerja dibuka untuk batch ini.' : 'Hanya unit kerja tertentu yang dibuka.' },
+          { text: daysLeft === 0 ? 'Hari ini hari terakhir pendaftaran.' : `Sisa ${daysLeft} hari lagi untuk mendaftar.`, accent: true },
+        ],
+      },
+      emptyNote: '',
     }
   }
   if (phase === 'selection') {
@@ -44,27 +38,43 @@ function describe(data) {
       step: 1,
       badge: 'Seleksi dan wawancara',
       title: `Pendaftaran ${batch.name} sudah berakhir`,
-      summary: `Sedang berlangsung proses seleksi & wawancara pada ${formatBatchRange(batch.interview_start, batch.interview_end)}.`,
-      meta: [],
-      notes: ['Unit kerja batch sebelumnya tetap dapat dilihat, tetapi belum dapat dilamar.'],
+      stepInfo: {
+        1: [
+          { text: 'Proses seleksi & wawancara sedang berlangsung.', accent: true },
+          { text: 'Unit kerja tetap dapat dilihat, tetapi belum dapat dilamar.' },
+        ],
+      },
+      emptyNote: '',
     }
   }
-  const idleLines = [
-    previous ? `${previous.name} telah selesai pada ${formatBatchDate(previous.interview_end)}.` : null,
-    next
-      ? `${next.name} dijadwalkan dibuka pada ${formatBatchDate(next.registration_start)}.`
-      : 'Pantau halaman ini untuk jadwal pendaftaran berikutnya.',
-    'Unit kerja batch sebelumnya tetap dapat dilihat, tetapi belum dapat dilamar.',
-  ].filter(Boolean)
+  if (previous) {
+    return {
+      tone: 'idle',
+      icon: Lock,
+      step: 2,
+      badge: 'Selesai',
+      title: 'Batch baru belum dibuka',
+      stepInfo: {
+        2: [
+          { text: `${previous.name} telah selesai.` },
+          next
+            ? { text: `${next.name} dibuka ${formatBatchDate(next.registration_start)}.`, accent: true }
+            : { text: 'Pantau halaman ini untuk jadwal berikutnya.' },
+        ],
+      },
+      emptyNote: '',
+    }
+  }
   return {
     tone: 'idle',
-    icon: previous ? Lock : CalendarClock,
-    step: previous ? 2 : -1,
-    badge: previous ? 'Selesai' : 'Belum dibuka',
+    icon: CalendarClock,
+    step: -1,
+    badge: 'Belum dibuka',
     title: 'Batch baru belum dibuka',
-    summary: idleLines[0],
-    meta: [],
-    notes: idleLines.slice(1),
+    stepInfo: next
+      ? { 0: [{ text: `${next.name} dijadwalkan dibuka ${formatBatchDate(next.registration_start)}.`, accent: true }] }
+      : {},
+    emptyNote: next ? '' : 'Pantau halaman ini untuk jadwal pendaftaran berikutnya.',
   }
 }
 
@@ -82,30 +92,25 @@ export default function BatchBanner({ data }) {
         <span className="batch-banner-badge">{view.badge}</span>
       </div>
       <ol aria-label="Tahapan batch" className="batch-banner-steps">
-        {STEPS.map((label, index) => (
-          <li className={index < view.step ? 'is-done' : index === view.step ? 'is-current' : ''} key={label}>
-            <span aria-hidden="true" className="batch-banner-dot" />
-            <span>{label}</span>
-            {dates[index] ? <span className="batch-banner-step-date">{dates[index]}</span> : null}
-          </li>
-        ))}
+        {STEPS.map((label, index) => {
+          const info = view.stepInfo[index]
+          return (
+            <li className={index < view.step ? 'is-done' : index === view.step ? 'is-current' : ''} key={label}>
+              <span aria-hidden="true" className="batch-banner-dot" />
+              <span>{label}</span>
+              {dates[index] ? <span className="batch-banner-step-date">{dates[index]}</span> : null}
+              {info ? (
+                <div className="batch-banner-step-info">
+                  {info.map(({ text, accent }) => (
+                    <span className={accent ? 'is-accent' : ''} key={text}>{text}</span>
+                  ))}
+                </div>
+              ) : null}
+            </li>
+          )
+        })}
       </ol>
-      <div className="batch-banner-footer">
-        <div className="batch-banner-copy">
-          <p className="batch-banner-summary">{view.summary}</p>
-          {view.notes.map((note) => <p className="batch-banner-note" key={note}>{note}</p>)}
-        </div>
-        {view.meta.length > 0 ? (
-          <div className="batch-banner-meta">
-            {view.meta.map(({ icon: MetaIcon, text, accent }) => (
-              <span className={`batch-banner-chip${accent ? ' is-accent' : ''}`} key={text}>
-                <MetaIcon aria-hidden="true" size={14} />
-                <span>{text}</span>
-              </span>
-            ))}
-          </div>
-        ) : null}
-      </div>
+      {view.emptyNote ? <p className="batch-banner-empty">{view.emptyNote}</p> : null}
     </section>
   )
 }
