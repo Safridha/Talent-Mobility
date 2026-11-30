@@ -3,6 +3,15 @@ import { daysBetween, formatBatchDate, formatBatchRange } from './batchFormat'
 
 const STEPS = ['Pendaftaran', 'Seleksi dan wawancara', 'Selesai']
 
+function stepDates(batch) {
+  if (!batch) return ['', '', '']
+  return [
+    formatBatchRange(batch.registration_start, batch.registration_end),
+    formatBatchRange(batch.interview_start, batch.interview_end),
+    formatBatchDate(batch.interview_end),
+  ]
+}
+
 function describe(data) {
   const { phase, batch, previous_batch: previous, next_batch: next, today } = data
   if (phase === 'registration') {
@@ -53,6 +62,7 @@ function describe(data) {
 export default function BatchBanner({ data }) {
   if (!data) return null
   const view = describe(data)
+  const dates = stepDates(data.batch ?? data.previous_batch ?? data.next_batch)
   const Icon = view.icon
   return (
     <section aria-label="Status batch pendaftaran" className={`batch-banner is-${view.tone}`} role="status">
@@ -66,6 +76,7 @@ export default function BatchBanner({ data }) {
           <li className={index < view.step ? 'is-done' : index === view.step ? 'is-current' : ''} key={label}>
             <span aria-hidden="true" className="batch-banner-dot" />
             <span>{label}</span>
+            {dates[index] ? <span className="batch-banner-step-date">{dates[index]}</span> : null}
           </li>
         ))}
       </ol>

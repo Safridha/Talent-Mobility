@@ -1678,18 +1678,20 @@ button, a, .admin-tab, .admin-bottom-nav-item { -webkit-tap-highlight-color: tra
 .batch-banner-icon { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: 10px; background: var(--batch-soft); color: var(--batch-accent); }
 .batch-banner-head h2 { flex: 1; min-width: 0; margin: 0; color: #172033; font-size: 16px; line-height: 1.35; }
 .batch-banner-badge { padding: 4px 11px; border-radius: 999px; background: var(--batch-soft); color: var(--batch-accent); font-size: 11px; font-weight: 800; white-space: nowrap; }
-.batch-banner-steps { display: flex; align-items: flex-start; margin: 16px 0 10px; padding: 0; list-style: none; }
-.batch-banner-steps li { position: relative; display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: center; gap: 6px; color: #64748b; font-size: 11px; font-weight: 600; text-align: center; }
+.batch-banner-steps { display: flex; align-items: flex-start; margin: 16px 0 12px; padding: 0; list-style: none; }
+.batch-banner-steps li { position: relative; display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: center; gap: 4px; padding: 0 4px; color: #64748b; font-size: 11px; font-weight: 600; text-align: center; }
 .batch-banner-steps li + li::before { content: ''; position: absolute; top: 6px; right: 50%; width: 100%; height: 2px; background: #dbe3ef; }
 .batch-banner-steps li.is-done + li::before, .batch-banner-steps li.is-current::before { background: var(--batch-accent); }
-.batch-banner-dot { position: relative; z-index: 1; width: 14px; height: 14px; border: 2px solid #cbd5e1; border-radius: 50%; background: white; }
+.batch-banner-dot { position: relative; z-index: 1; width: 14px; height: 14px; margin-bottom: 2px; border: 2px solid #cbd5e1; border-radius: 50%; background: white; }
 .batch-banner-steps li.is-done .batch-banner-dot { border-color: var(--batch-accent); background: var(--batch-accent); }
 .batch-banner-steps li.is-current .batch-banner-dot { border-color: var(--batch-accent); background: var(--batch-accent); box-shadow: 0 0 0 4px var(--batch-soft); }
 .batch-banner-steps li.is-done, .batch-banner-steps li.is-current { color: #1e293b; }
+.batch-banner-step-date { color: #64748b; font-size: 11px; font-weight: 500; line-height: 1.35; }
+.batch-banner-steps li.is-current .batch-banner-step-date { color: var(--batch-accent); font-weight: 600; }
 .batch-banner-copy { display: grid; gap: 3px; }
 .batch-banner-copy p { margin: 0; color: #52627b; font-size: 13px; line-height: 1.5; }
 .batch-banner-copy p:first-child { color: #334155; font-weight: 600; }
-@media (max-width: 600px) { .batch-banner { padding: 14px 14px; } .batch-banner-steps li { font-size: 10px; } }
+@media (max-width: 600px) { .batch-banner { padding: 14px 14px; } .batch-banner-steps li, .batch-banner-step-date { font-size: 10px; } }
 
 /* ===== Admin: batch periode ===== */
 .admin-batch-panel .admin-table-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }

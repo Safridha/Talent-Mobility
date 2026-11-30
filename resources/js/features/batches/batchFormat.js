@@ -10,6 +10,7 @@ export function formatBatchDate(value, options = { day: 'numeric', month: 'long'
 
 // "10 November - 30 November 2026" (drops the year on the first date when both share it).
 export function formatBatchRange(start, end) {
+  if (start === end) return formatBatchDate(start)
   const from = parseBatchDate(start)
   const to = parseBatchDate(end)
   const sameYear = from.getFullYear() === to.getFullYear()
