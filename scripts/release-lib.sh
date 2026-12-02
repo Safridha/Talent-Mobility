@@ -4,7 +4,7 @@
 # MESIN RILIS STANDAR: berkas release-lib.sh, deploy-prod.sh, deploy-prod.ps1, rollback-prod.sh, rollback-prod.ps1 IDENTIK di
 # repo SuperApp, ProActPAL, dan Talent-Mobility. Perbedaan antar aplikasi hanya di scripts/release.conf.
 # Mengubah mesin: ubah di satu repo, salin byte-per-byte ke dua lainnya (versi ada di RELEASE_ENGINE_VERSION).
-RELEASE_ENGINE_VERSION=1
+RELEASE_ENGINE_VERSION=2
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
@@ -72,15 +72,20 @@ ci_guard() {  # $1=SKIP_CI(0/1)
     if command -v "$c" >/dev/null 2>&1 || [ -x "$c" ]; then GH="$c"; break; fi
   done
   [ -n "$GH" ] || die "GitHub CLI (gh) tidak ditemukan untuk memeriksa CI. Pakai --skip-ci-check bila sengaja."
-  local slug json
+  local slug json fields=status,conclusion,workflowName,headSha
   slug="$(g remote get-url origin | sed -E 's#.*github\.com[:/]##; s#\.git$##')"
-  json="$("$GH" run list --repo "$slug" --commit "$FULL" --limit 20 --json status,conclusion,workflowName 2>/dev/null | tr -d '\r' || true)"
-  python3 - "$json" <<'PY' || exit 1
+  json="$("$GH" run list --repo "$slug" --commit "$FULL" --limit 20 --json "$fields" 2>/dev/null | tr -d '\r' || true)"
+  # Pencarian per commit di GitHub kadang kosong padahal run-nya ada: cocokkan SHA pada daftar run terbaru.
+  if [ -z "$json" ] || [ "$json" = "[]" ]; then
+    json="$("$GH" run list --repo "$slug" --limit 100 --json "$fields" 2>/dev/null | tr -d '\r' || true)"
+  fi
+  python3 - "$json" "$FULL" <<'PY' || exit 1
 import json, sys
 try:
     runs = json.loads(sys.argv[1] or "[]")
 except ValueError:
     runs = []
+runs = [r for r in runs if r.get("headSha") == sys.argv[2]]
 if not runs:
     print("GAGAL: tidak ada run CI untuk commit ini. Tunggu CI selesai, atau pakai --skip-ci-check.", file=sys.stderr); sys.exit(1)
 if any(r["status"] != "completed" for r in runs):

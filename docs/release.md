@@ -18,7 +18,7 @@ Opsi deploy: `--dry-run`, `--yes` (setujui konfirmasi, mis. migrasi Pending), `-
 ## 2. Prinsip
 
 1. **Versi otomatis dari git.** `GIT_SHA` dan `IMAGE_TAG` = hash commit (`git rev-parse --short HEAD`), tidak diketik manual. Bila tidak terbaca, deploy dibatalkan (tidak diam-diam menjadi `local`).
-2. **Hanya dari commit yang pantas dirilis:** cabang `main`, tree bersih, commit sudah di `origin/main`, dan **CI GitHub hijau** untuk commit itu.
+2. **Hanya dari commit yang pantas dirilis:** cabang `main`, tree bersih, commit sudah di `origin/main`, dan **CI GitHub hijau** untuk commit itu (bila pencarian run per commit di GitHub kosong, SHA dicocokkan pada 100 run terbaru; syarat hijau tetap sama).
 3. **Backup dulu:** dump database `-Fc` diverifikasi (`D:\backups\<app>\predeploy`, retensi 3). Gagal = deploy batal.
 4. **Image bertag versi** (`<image>:<sha>`): versi sebelumnya tetap tersimpan, jadi rollback tidak perlu build ulang.
 5. **Tag rilis otomatis** setelah health OK: `vTAHUN.BULAN.TANGGAL` (`.2`, `.3`, dst. bila beberapa kali sehari), berisi daftar perubahan sejak rilis sebelumnya, lalu dipush. Lihat riwayat: `git tag -n20`.
