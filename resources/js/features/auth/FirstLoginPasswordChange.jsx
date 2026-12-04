@@ -7,10 +7,11 @@ import { meetsPasswordRequirements } from '../../components/passwordValidation'
 import { apiRequest } from '../../api'
 
 export default function FirstLoginPasswordChange({ onComplete, onLogout, session }) {
+  const initialAccount = session?.admin ?? session?.applicant
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [pendingSession, setPendingSession] = useState(() => (
-    session?.applicant && !session.applicant.must_change_password && !session.applicant.email ? session : null
+    initialAccount && !initialAccount.must_change_password && !initialAccount.email ? session : null
   ))
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
@@ -35,10 +36,11 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout, session
         body: JSON.stringify({ new_password: newPassword }),
       })
       const nextSession = await apiRequest('/session')
-      if (!nextSession || nextSession.applicant?.must_change_password) {
+      const nextAccount = nextSession?.admin ?? nextSession?.applicant
+      if (!nextSession || nextAccount?.must_change_password) {
         throw new Error('Kata sandi belum berhasil diperbarui. Silakan coba lagi.')
       }
-      if (!nextSession.applicant?.email) {
+      if (!nextAccount?.email) {
         setPendingSession(nextSession)
         return
       }
@@ -52,7 +54,8 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout, session
 
   async function handleEmailSubmit(event) {
     event.preventDefault()
-    if (!pendingSession) return
+    const pendingAccount = pendingSession?.admin ?? pendingSession?.applicant
+    if (!pendingSession || !pendingAccount) return
     const trimmed = email.trim()
     if (!trimmed) {
       setError('Alamat Gmail wajib diisi.')
@@ -63,10 +66,11 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout, session
     try {
       await apiRequest('/account/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ name: pendingSession.applicant.name, email: trimmed }),
+        body: JSON.stringify({ name: pendingAccount.name, email: trimmed }),
       })
       const updatedSession = await apiRequest('/session')
-      if (!updatedSession?.applicant?.email) {
+      const updatedAccount = updatedSession?.admin ?? updatedSession?.applicant
+      if (!updatedAccount?.email) {
         throw new Error('Alamat Gmail belum berhasil disimpan. Silakan coba lagi.')
       }
       onComplete(updatedSession)
@@ -97,7 +101,7 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout, session
                 <span aria-hidden="true" className="first-login-icon"><Mail size={22} /></span>
                 <div>
                   <h1 id="first-login-title">Lengkapi alamat Gmail</h1>
-                  <p>Silakan isi alamat Gmail aktif Anda untuk informasi akun dan pemberitahuan seleksi sebelum melanjutkan.</p>
+                  <p>Kata sandi berhasil diperbarui. Silakan isi alamat Gmail aktif.</p>
                 </div>
               </header>
               <form className="account-settings-form first-login-form" onSubmit={(event) => void handleEmailSubmit(event)}>

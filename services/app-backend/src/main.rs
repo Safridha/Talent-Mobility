@@ -340,7 +340,8 @@ struct AdminAccountCreateRequest {
     employee_number: Option<String>,
     #[serde(default)]
     email: String,
-    password: String,
+    #[serde(default)]
+    password: Option<String>,
     admin_role: String,
     division_id: Option<i64>,
     department_id: Option<i64>,
@@ -356,6 +357,8 @@ struct AdminAccountUpdateRequest {
     #[serde(default)]
     email: String,
     password: Option<String>,
+    #[serde(default)]
+    reset_password: bool,
     admin_role: String,
     division_id: Option<i64>,
     department_id: Option<i64>,
@@ -392,6 +395,7 @@ struct Admin {
     department_id: Option<i64>,
     bureau_id: Option<i64>,
     permissions: Vec<String>,
+    must_change_password: bool,
 }
 
 #[derive(Serialize)]
@@ -425,6 +429,7 @@ struct AdminRecord {
     email: String,
     password_hash: String,
     login_locked: bool,
+    must_change_password: bool,
     admin_role: String,
     division_id: Option<i64>,
     department_id: Option<i64>,
@@ -561,6 +566,7 @@ struct ManagedAdminAccount {
     employee_number: Option<String>,
     created_at: String,
     is_active: bool,
+    must_change_password: bool,
     admin_role: String,
     division_id: Option<i64>,
     department_id: Option<i64>,
@@ -1005,6 +1011,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/admin/admin-accounts/{id}/status",
             patch(admin_set_admin_account_status),
         )
+        .route(
+            "/api/admin/admin-accounts/{id}/reset-password",
+            post(admin_reset_admin_account_password),
+        )
         .route("/api/admin/organization", get(admin_list_organization))
         .route("/api/admin/divisions", post(admin_create_division))
         .route(
@@ -1132,16 +1142,21 @@ async fn authorized_admin_context(
 ) -> Result<AdminContext, ApiError> {
     let token = session_token(headers).ok_or(ApiError::Unauthorized)?;
     let token_hash = hash_token(token);
-    let admin = sqlx::query_as::<_, (i64, String, Option<i64>, Option<i64>, Vec<String>)>(
-        "SELECT admins.id, admins.admin_role, admins.division_id, admins.department_id, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) FROM admin_tokens JOIN admins ON admins.id = admin_tokens.admin_id WHERE admin_tokens.token_hash = $1 AND admin_tokens.expires_at > NOW() AND admins.is_active = TRUE",
+    let admin = sqlx::query_as::<_, (i64, String, Option<i64>, Option<i64>, Vec<String>, bool)>(
+        "SELECT admins.id, admins.admin_role, admins.division_id, admins.department_id, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]), admins.must_change_password FROM admin_tokens JOIN admins ON admins.id = admin_tokens.admin_id WHERE admin_tokens.token_hash = $1 AND admin_tokens.expires_at > NOW() AND admins.is_active = TRUE",
     )
     .bind(&token_hash)
     .fetch_optional(pool)
     .await
     .map_err(internal_error)?;
-    let Some((id, admin_role, division_id, department_id, permissions)) = admin else {
+    let Some((id, admin_role, division_id, department_id, permissions, must_change_password)) =
+        admin
+    else {
         return Err(ApiError::Unauthorized);
     };
+    if must_change_password {
+        return Err(ApiError::PasswordChangeRequired);
+    }
     touch_last_seen(pool, "admins", id).await;
     Ok(AdminContext {
         id,
@@ -1193,7 +1208,7 @@ async fn authorized_account(
     headers: &HeaderMap,
 ) -> Result<AccountIdentity, ApiError> {
     let account = authorized_account_identity(pool, headers).await?;
-    if account.role == "applicant" && account.must_change_password {
+    if account.must_change_password {
         return Err(ApiError::PasswordChangeRequired);
     }
     Ok(account)
@@ -1206,7 +1221,7 @@ async fn authorized_account_identity(
     let token = session_token(headers).ok_or(ApiError::Unauthorized)?;
     let token_hash = hash_token(token);
     let identity = sqlx::query_as::<_, (String, i64, bool)>(
-        "SELECT account_type, account_id, must_change_password FROM (SELECT 'applicant'::text AS account_type, applicants.id AS account_id, applicants.must_change_password FROM applicant_tokens JOIN applicants ON applicants.id = applicant_tokens.applicant_id WHERE applicant_tokens.token_hash = $1 AND applicant_tokens.expires_at > NOW() AND applicants.is_active = TRUE UNION ALL SELECT 'admin'::text AS account_type, admins.id AS account_id, FALSE AS must_change_password FROM admin_tokens JOIN admins ON admins.id = admin_tokens.admin_id WHERE admin_tokens.token_hash = $1 AND admin_tokens.expires_at > NOW() AND admins.is_active = TRUE) AS accounts LIMIT 1",
+        "SELECT account_type, account_id, must_change_password FROM (SELECT 'applicant'::text AS account_type, applicants.id AS account_id, applicants.must_change_password FROM applicant_tokens JOIN applicants ON applicants.id = applicant_tokens.applicant_id WHERE applicant_tokens.token_hash = $1 AND applicant_tokens.expires_at > NOW() AND applicants.is_active = TRUE UNION ALL SELECT 'admin'::text AS account_type, admins.id AS account_id, admins.must_change_password FROM admin_tokens JOIN admins ON admins.id = admin_tokens.admin_id WHERE admin_tokens.token_hash = $1 AND admin_tokens.expires_at > NOW() AND admins.is_active = TRUE) AS accounts LIMIT 1",
     )
     .bind(&token_hash)
     .fetch_optional(pool)
@@ -2123,7 +2138,7 @@ mod tests {
                     name: "Additional Super Admin".to_owned(),
                     employee_number: None,
                     email: "additional-super@example.com".to_owned(),
-                    password: "Admin!Pass123".to_owned(),
+                    password: Some("Admin!Pass123".to_owned()),
                     admin_role: "super_admin".to_owned(),
                     division_id: None,
                     department_id: None,
@@ -2237,7 +2252,7 @@ mod tests {
                         email.split('@').next().unwrap_or("admin")
                     )),
                     email: email.to_owned(),
-                    password: "Admin!Pass123".to_owned(),
+                    password: Some("Admin!Pass123".to_owned()),
                     admin_role: role.to_owned(),
                     division_id,
                     department_id,
@@ -2450,7 +2465,7 @@ mod tests {
                 name: "Audit Operational Admin".to_owned(),
                 employee_number: Some("990001".to_owned()),
                 email: "operational@example.com".to_owned(),
-                password: "Admin!Pass123".to_owned(),
+                password: Some("Admin!Pass123".to_owned()),
                 admin_role: "admin".to_owned(),
                 division_id: None,
                 department_id: None,
@@ -2472,6 +2487,16 @@ mod tests {
         .await
         .unwrap();
         let kadep_headers = session_cookie_headers(&kadep_login_headers);
+        let _ = change_password(
+            State(state.clone()),
+            kadep_headers.clone(),
+            Json(ChangePasswordRequest {
+                current_password: None,
+                new_password: "Admin!NewPass123".to_owned(),
+            }),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             admin_list_jobs(State(state.clone()), kadep_headers.clone())
                 .await
@@ -2492,6 +2517,16 @@ mod tests {
         .await
         .unwrap();
         let kadiv_headers = session_cookie_headers(&kadiv_login_headers);
+        let _ = change_password(
+            State(state.clone()),
+            kadiv_headers.clone(),
+            Json(ChangePasswordRequest {
+                current_password: None,
+                new_password: "Admin!NewPass123".to_owned(),
+            }),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             admin_list_jobs(State(state.clone()), kadiv_headers.clone())
                 .await
@@ -2511,19 +2546,26 @@ mod tests {
         )
         .await
         .unwrap();
+        let operational_headers = session_cookie_headers(&operational_login_headers);
+        let _ = change_password(
+            State(state.clone()),
+            operational_headers.clone(),
+            Json(ChangePasswordRequest {
+                current_password: None,
+                new_password: "Admin!NewPass123".to_owned(),
+            }),
+        )
+        .await
+        .unwrap();
         assert_eq!(
-            admin_list_jobs(
-                State(state.clone()),
-                session_cookie_headers(&operational_login_headers)
-            )
-            .await
-            .unwrap()
-            .0
-            .data
-            .len(),
+            admin_list_jobs(State(state.clone()), operational_headers.clone())
+                .await
+                .unwrap()
+                .0
+                .data
+                .len(),
             3
         );
-        let operational_headers = session_cookie_headers(&operational_login_headers);
         assert!(matches!(
             admin_list_applications(State(state.clone()), operational_headers.clone()).await,
             Err(ApiError::Forbidden)
@@ -2744,7 +2786,7 @@ mod tests {
                     name: email.to_owned(),
                     employee_number: Some(format!("88{}", email.split('@').next().unwrap_or("0"))),
                     email: email.to_owned(),
-                    password: "Matrix!Pass123".to_owned(),
+                    password: Some("Matrix!Pass123".to_owned()),
                     admin_role: "department_head".to_owned(),
                     division_id: None,
                     department_id: Some(department_id),
@@ -2764,7 +2806,18 @@ mod tests {
             )
             .await
             .unwrap();
-            session_cookie_headers(&admin_login_headers)
+            let headers = session_cookie_headers(&admin_login_headers);
+            let _ = change_password(
+                State(state.clone()),
+                headers.clone(),
+                Json(ChangePasswordRequest {
+                    current_password: None,
+                    new_password: "Matrix!NewPass123".to_owned(),
+                }),
+            )
+            .await
+            .unwrap();
+            headers
         }
 
         let view_only_headers = create_permission_admin(
@@ -3202,6 +3255,7 @@ mod tests {
                     employee_number: None,
                     email: "kadep@example.com".to_owned(),
                     password: None,
+                    reset_password: false,
                     admin_role: "super_admin".to_owned(),
                     division_id: None,
                     department_id: None,
@@ -3221,6 +3275,7 @@ mod tests {
                 employee_number: Some("990002".to_owned()),
                 email: "kadep@example.com".to_owned(),
                 password: None,
+                reset_password: false,
                 admin_role: "department_head".to_owned(),
                 division_id: None,
                 department_id: Some(department_id),
@@ -3757,7 +3812,7 @@ mod tests {
                             email.split('@').next().unwrap_or("0")
                         )),
                         email,
-                        password: "Admin!Pass123".to_owned(),
+                        password: Some("Admin!Pass123".to_owned()),
                         admin_role: "admin".to_owned(),
                         division_id: None,
                         department_id: None,

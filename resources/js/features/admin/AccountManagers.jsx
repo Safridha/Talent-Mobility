@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Database, Eye, EyeOff, FileSpreadsheet, KeyRound, Plus, Shield, Trash2, Users } from 'lucide-react'
+import { Database, FileSpreadsheet, KeyRound, Plus, Shield, Trash2, Users } from 'lucide-react'
 import { apiRequest } from '../../api'
-import PasswordRequirements from '../../components/PasswordRequirements'
-import { meetsPasswordRequirements } from '../../components/passwordValidation'
 import SearchableSelect from '../../components/SearchableSelect'
 import { AdminTableToolbar, ConfirmDialog, AdminFormDialog } from './AdminPrimitives'
 import { AdminTablePagination } from './AdminPagination'
@@ -100,8 +98,6 @@ function emptyAccountForm() {
     last_education: '',
     email: '',
     reset_password: false,
-    password: '',
-    passwordConfirmation: '',
     admin_role: '',
     permissions: [],
   }
@@ -128,7 +124,6 @@ export function AccountListManager({
   const isAdminAccount = accountType === 'admin'
   const accountsPath = isAdminAccount ? '/admin/admin-accounts' : '/admin/accounts'
   const accountKind = isAdminAccount ? 'admin' : 'pelamar'
-  const minimumPasswordLength = 8
   const now = useNow()
   const [accounts, setAccounts] = useState([])
   const [isLoading, setIsLoading] = useState(true)
@@ -144,8 +139,6 @@ export function AccountListManager({
   const createKey = useRef('')
   const [refreshKey, setRefreshKey] = useState(0)
   const [form, setForm] = useState(emptyAccountForm)
-  const [showPassword, setShowPassword] = useState(false)
-  const [showPasswordConfirmation, setShowPasswordConfirmation] = useState(false)
   const [pendingDelete, setPendingDelete] = useState(null)
   const [isDeleting, setIsDeleting] = useState(false)
   const [pendingPermanentDelete, setPendingPermanentDelete] = useState(null)
@@ -207,8 +200,6 @@ export function AccountListManager({
 
   function resetForm() {
     setForm(emptyAccountForm())
-    setShowPassword(false)
-    setShowPasswordConfirmation(false)
     setEditingId(null)
     setIsCreateModalOpen(false)
   }
@@ -217,22 +208,13 @@ export function AccountListManager({
     event.preventDefault()
     setError('')
     setNotice('')
-    if (form.password && form.password !== form.passwordConfirmation) {
-      setError('Konfirmasi kata sandi tidak sama.')
-      return
-    }
-    if (form.password && !meetsPasswordRequirements(form.password)) {
-      setError('Kata sandi belum memenuhi semua persyaratan.')
-      return
-    }
     if (isAdminAccount && form.admin_role !== 'super_admin' && form.permissions.length === 0) {
       setError('Akun admin harus memiliki setidaknya satu hak akses.')
       return
     }
     setIsSaving(true)
     const body = { name: form.name.trim(), email: form.email.trim() }
-    if (!isAdminAccount) body.reset_password = form.reset_password
-    if (form.password) body.password = form.password
+    if (editingId && (isAdminAccount || canResetPassword)) body.reset_password = form.reset_password
     body.employee_number = form.employee_number.trim()
     if (!isAdminAccount) {
       body.division_id = form.division_id ? Number(form.division_id) : null
@@ -255,12 +237,10 @@ export function AccountListManager({
         headers: !editingId && !isAdminAccount && createKey.current ? { 'Idempotency-Key': createKey.current } : undefined,
       })
       setNotice(editingId
-        ? !isAdminAccount && form.reset_password
-          ? 'Kata sandi pelamar direset ke kata sandi awal. Pelamar wajib menggantinya saat masuk berikutnya.'
+        ? form.reset_password
+          ? `Kata sandi ${accountKind} direset ke kata sandi awal. ${isAdminAccount ? 'Admin' : 'Pelamar'} wajib menggantinya saat masuk berikutnya.`
           : `Perubahan akun ${accountKind} berhasil disimpan. Sesi aktifnya telah diakhiri.`
-        : !isAdminAccount
-          ? 'Akun pelamar dibuat. Pelamar masuk dengan NIP dan kata sandi awal, lalu wajib menggantinya saat masuk pertama.'
-          : `Akun ${accountKind} berhasil ditambahkan.`)
+        : `Akun ${accountKind} dibuat. ${isAdminAccount ? 'Admin' : 'Pelamar'} masuk dengan NIP dan kata sandi awal, lalu wajib menggantinya saat masuk pertama.`)
       resetForm()
       refreshAccounts()
     } catch (requestError) {
@@ -273,8 +253,6 @@ export function AccountListManager({
   function editAccount(account) {
     setIsCreateModalOpen(false)
     setEditingId(account.id)
-    setShowPassword(false)
-    setShowPasswordConfirmation(false)
     const role = account.admin_role || 'division_head'
     const allowedPermissions = permissionsForRole(role)
     setForm({
@@ -409,11 +387,9 @@ export function AccountListManager({
   const accountForm = (
     <form className="organization-form account-manager-form" onSubmit={submitAccount}>
       <p className="organization-help account-form-help">
-        {!isAdminAccount && !editingId
-          ? <>Akun dibuat dengan kata sandi awal. Pelamar masuk memakai NIP dan wajib menggantinya saat masuk pertama. Email tidak wajib.</>
-          : isAdminAccount
-            ? <><em>*</em> Wajib diisi. Saat edit, kata sandi boleh dikosongkan jika tidak ingin menggantinya.</>
-            : <><em>*</em> Wajib diisi. Pelamar masuk memakai NIP.</>}
+        {!editingId
+          ? <>Akun dibuat dengan kata sandi awal. {isAdminAccount ? 'Admin' : 'Pelamar'} masuk memakai NIP dan wajib menggantinya saat masuk pertama. Email tidak wajib.</>
+          : <><em>*</em> Wajib diisi. {isAdminAccount ? 'Admin' : 'Pelamar'} masuk memakai NIP.</>}
       </p>
       <label><span>Nama lengkap <em>*</em></span>
         <input autoComplete="name" maxLength={200} onChange={(event) => setForm({ ...form, name: event.target.value })} required value={form.name} />
@@ -485,62 +461,10 @@ export function AccountListManager({
       <label><span>Email (opsional)</span>
         <input autoComplete="email" maxLength={254} onChange={(event) => setForm({ ...form, email: event.target.value })} type="email" value={form.email} />
       </label>
-      {isAdminAccount ? (
-        <>
-      <label><span>Kata sandi {editingId ? '(opsional untuk reset)' : 'awal'} {!editingId && <em>*</em>}</span>
-        <div className="password-field account-password-field">
-          <input
-            autoComplete="new-password"
-            maxLength={128}
-            minLength={editingId && !form.password ? undefined : minimumPasswordLength}
-            onChange={(event) => setForm({ ...form, password: event.target.value })}
-            placeholder={editingId ? 'Kosongkan jika tidak diubah' : 'Min. 8 karakter, huruf besar/kecil, dan angka'}
-            required={!editingId}
-            type={showPassword ? 'text' : 'password'}
-            value={form.password}
-          />
-          <button
-            aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-            aria-pressed={showPassword}
-            onClick={() => setShowPassword((shown) => !shown)}
-            type="button"
-          >
-            {showPassword ? <EyeOff aria-hidden="true" size={17} /> : <Eye aria-hidden="true" size={17} />}
-          </button>
-        </div>
-      </label>
-      <label><span>Konfirmasi kata sandi {!editingId && <em>*</em>}</span>
-        <div className="password-field account-password-field">
-          <input
-            autoComplete="new-password"
-            maxLength={128}
-            minLength={editingId && !form.password ? undefined : minimumPasswordLength}
-            onChange={(event) => setForm({ ...form, passwordConfirmation: event.target.value })}
-            placeholder={editingId && !form.password ? 'Isi jika kata sandi diubah' : 'Ulangi kata sandi'}
-            required={!editingId || Boolean(form.password)}
-            type={showPasswordConfirmation ? 'text' : 'password'}
-            value={form.passwordConfirmation}
-          />
-          <button
-            aria-label={showPasswordConfirmation ? 'Sembunyikan konfirmasi kata sandi' : 'Tampilkan konfirmasi kata sandi'}
-            aria-pressed={showPasswordConfirmation}
-            onClick={() => setShowPasswordConfirmation((shown) => !shown)}
-            type="button"
-          >
-            {showPasswordConfirmation
-              ? <EyeOff aria-hidden="true" size={17} />
-              : <Eye aria-hidden="true" size={17} />}
-          </button>
-        </div>
-      </label>
-      {(!editingId || form.password) && (
-        <PasswordRequirements confirmation={form.passwordConfirmation} password={form.password} />
-      )}
-        </>
-      ) : editingId && canResetPassword ? (
+      {editingId && (isAdminAccount || canResetPassword) ? (
         <label className="account-permission-option">
           <input checked={form.reset_password} onChange={(event) => setForm({ ...form, reset_password: event.target.checked })} type="checkbox" />
-          <span>Reset kata sandi ke kata sandi awal. Pelamar wajib menggantinya saat masuk berikutnya.</span>
+          <span>Reset kata sandi ke kata sandi awal. {isAdminAccount ? 'Admin' : 'Pelamar'} wajib menggantinya saat masuk berikutnya.</span>
         </label>
       ) : null}
       {isAdminAccount && (
@@ -667,9 +591,7 @@ export function AccountListManager({
       <p className="organization-help account-form-help">
         {editingId
           ? 'Menyimpan perubahan akan mengakhiri semua sesi aktif akun.'
-          : isAdminAccount
-            ? `Gunakan minimal ${minimumPasswordLength} karakter, dengan huruf besar, huruf kecil, dan angka. Sampaikan melalui jalur privat. Akun baru langsung Aktif setelah disimpan.`
-            : 'Akun baru langsung Aktif setelah disimpan.'}
+          : 'Akun baru langsung Aktif setelah disimpan.'}
       </p>
       {error && <p className="admin-alert error" role="alert">{error}</p>}
       <div className="organization-form-actions">
@@ -724,7 +646,7 @@ export function AccountListManager({
           </div>
         ) : filteredAccounts.length ? (
           <table className="admin-table account-table">
-            <thead><tr><th>AKUN</th>{isAdminAccount && <th>PERAN / LINGKUP</th>}{!isAdminAccount && <><th>DATA KARYAWAN</th><th>LAMARAN</th><th>KATA SANDI</th></>}<th>TERDAFTAR</th><th>LOGIN TERAKHIR</th><th>STATUS</th><th className="admin-actions-head">AKSI</th></tr></thead>
+            <thead><tr><th>AKUN</th>{isAdminAccount && <th>PERAN / LINGKUP</th>}{!isAdminAccount && <><th>DATA KARYAWAN</th><th>LAMARAN</th></>}<th>KATA SANDI</th><th>TERDAFTAR</th><th>LOGIN TERAKHIR</th><th>STATUS</th><th className="admin-actions-head">AKSI</th></tr></thead>
             <tbody>
               {pageAccounts.map((account) => {
                 const isCurrentAdmin = isAdminAccount && account.id === currentAdminId
@@ -743,7 +665,7 @@ export function AccountListManager({
                     <span className="admin-table-subtext">{[account.position_title, account.last_education].filter(Boolean).join(' · ') || 'Jabatan belum diisi'}</span>
                   </td>}
                   {!isAdminAccount && <td>{account.applications_count}</td>}
-                  {!isAdminAccount && <td>{account.must_change_password ? 'Wajib diganti saat masuk' : 'Sudah diganti'}</td>}
+                  <td>{account.must_change_password ? 'Wajib diganti saat masuk' : 'Sudah diganti'}</td>
                   <td>{new Date(account.created_at).toLocaleDateString('id-ID')}</td>
                   <td>{(() => {
                     const activity = describeLastActivity(account, now)
@@ -773,7 +695,7 @@ export function AccountListManager({
                         {(isAdminAccount || canEdit) && (
                           <button className="admin-small-button" onClick={() => editAccount(account)} type="button">Edit</button>
                         )}
-                        {!isAdminAccount && canResetPassword && (
+                        {(isAdminAccount || canResetPassword) && (
                           <button
                             aria-label={`Reset kata sandi ${account.name} ke default`}
                             className="admin-small-button admin-icon-button"
@@ -833,7 +755,7 @@ export function AccountListManager({
           error={error}
           icon={KeyRound}
           isBusy={isResetting}
-          message={`Kata sandi ${pendingReset.name}${pendingReset.employee_number ? ` (NIP ${pendingReset.employee_number})` : ''} akan direset ke kata sandi awal. Sesi aktifnya diakhiri dan pelamar wajib menggantinya saat masuk berikutnya.`}
+          message={`Kata sandi ${pendingReset.name}${pendingReset.employee_number ? ` (NIP ${pendingReset.employee_number})` : ''} akan direset ke kata sandi awal. Sesi aktifnya diakhiri dan ${isAdminAccount ? 'admin' : 'pelamar'} wajib menggantinya saat masuk berikutnya.`}
           onCancel={() => { setPendingReset(null); setError('') }}
           onConfirm={() => void resetPassword()}
           title="Reset kata sandi ke default?"
@@ -912,7 +834,7 @@ export function AccountManager({ session, organization }) {
         )}
       </nav>
       {canManageAdminAccounts && accountType === 'admin' && (
-          <p className="admin-table-note">Buat akun kepala divisi atau kepala departemen di sini, lalu tetapkan email dan kata sandi awal. Kepala divisi mencakup semua unit di divisinya; kepala departemen mencakup biro/bengkel dalam departemennya.</p>
+          <p className="admin-table-note">Buat akun kepala divisi, kepala departemen, atau admin operasional di sini memakai NIP. Akun dibuat dengan kata sandi awal dan admin wajib menggantinya serta melengkapi email saat masuk pertama.</p>
       )}
       {accountType === 'master' ? (
         <EmployeeMasterManager />

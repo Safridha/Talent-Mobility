@@ -798,7 +798,7 @@ pub(super) async fn admin_list_admin_accounts(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     authorized_super_admin(&state.pool, &headers).await?;
     let data = sqlx::query_as::<_, ManagedAdminAccount>(
-        "SELECT to_char(admins.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_login_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_login_at, to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_seen_at, admins.id, admins.name, COALESCE(admins.email, '') AS email, admins.employee_number, admins.created_at::text AS created_at, admins.is_active, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, CASE admins.admin_role WHEN 'super_admin' THEN 'Super Admin' WHEN 'admin' THEN 'Admin Operasional' WHEN 'division_head' THEN divisions.name WHEN 'department_head' THEN admin_departments.name END AS scope_label, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins LEFT JOIN divisions ON divisions.id = admins.division_id LEFT JOIN departments AS admin_departments ON admin_departments.id = admins.department_id ORDER BY admins.created_at DESC, admins.id DESC",
+        "SELECT to_char(admins.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_login_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_login_at, to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_seen_at, admins.id, admins.name, COALESCE(admins.email, '') AS email, admins.employee_number, admins.created_at::text AS created_at, admins.is_active, admins.must_change_password, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, CASE admins.admin_role WHEN 'super_admin' THEN 'Super Admin' WHEN 'admin' THEN 'Admin Operasional' WHEN 'division_head' THEN divisions.name WHEN 'department_head' THEN admin_departments.name END AS scope_label, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins LEFT JOIN divisions ON divisions.id = admins.division_id LEFT JOIN departments AS admin_departments ON admin_departments.id = admins.department_id ORDER BY admins.created_at DESC, admins.id DESC",
     )
     .fetch_all(&state.pool)
     .await
@@ -824,7 +824,13 @@ pub(super) async fn admin_create_admin_account(
         ));
     }
     let email = normalize_optional_email(Some(&account.email))?;
-    validate_admin_password(&account.password)?;
+    let initial_password = match account.password.as_deref().filter(|p| !p.is_empty()) {
+        Some(password) => {
+            validate_admin_password(password)?;
+            password
+        }
+        None => default_applicant_password(),
+    };
     let employee_number = clean_profile_text(&account.employee_number, 40)?
         .ok_or(ApiError::BadRequest("NIP wajib diisi."))?;
     validate_admin_scope(
@@ -839,10 +845,10 @@ pub(super) async fn admin_create_admin_account(
         .permissions
         .unwrap_or_else(|| default_permissions(&account.admin_role));
     validate_admin_permissions(&account.admin_role, &permissions)?;
-    let password_hash = hash_password(&account.password)?;
+    let password_hash = hash_password(initial_password)?;
 
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let admin_id = match sqlx::query_scalar::<_, i64>("INSERT INTO admins (name, email, password_hash, admin_role, division_id, department_id, bureau_id, employee_number) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id")
+    let admin_id = match sqlx::query_scalar::<_, i64>("INSERT INTO admins (name, email, password_hash, must_change_password, admin_role, division_id, department_id, bureau_id, employee_number) VALUES ($1, $2, $3, TRUE, $4, $5, $6, $7, $8) RETURNING id")
         .bind(name)
         .bind(&email)
         .bind(password_hash)
@@ -975,9 +981,14 @@ pub(super) async fn admin_update_admin_account(
     }
     let employee_number = clean_profile_text(&account.employee_number, 40)?
         .ok_or(ApiError::BadRequest("NIP wajib diisi."))?;
-    let result = if let Some(password) = account.password.as_deref() {
+    let new_password = match account.password.as_deref().filter(|p| !p.is_empty()) {
+        Some(password) => Some(password),
+        None if account.reset_password => Some(default_applicant_password()),
+        None => None,
+    };
+    let result = if let Some(password) = new_password {
         let password_hash = hash_password(password)?;
-        sqlx::query("UPDATE admins SET name = $1, email = $2, password_hash = $3, failed_login_attempts = 0, locked_until = NULL, admin_role = $4, division_id = $5, department_id = $6, bureau_id = $7, employee_number = $9 WHERE id = $8")
+        sqlx::query("UPDATE admins SET name = $1, email = $2, password_hash = $3, must_change_password = TRUE, failed_login_attempts = 0, locked_until = NULL, admin_role = $4, division_id = $5, department_id = $6, bureau_id = $7, employee_number = $9 WHERE id = $8")
             .bind(name)
             .bind(&email)
             .bind(password_hash)
@@ -1013,6 +1024,13 @@ pub(super) async fn admin_update_admin_account(
     };
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Akun admin tidak ditemukan."));
+    }
+    if new_password.is_some() {
+        sqlx::query("DELETE FROM admin_tokens WHERE admin_id = $1")
+            .bind(id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(internal_error)?;
     }
     sqlx::query("DELETE FROM admin_permissions WHERE admin_id = $1")
         .bind(id)
@@ -1066,6 +1084,51 @@ pub(super) async fn admin_update_admin_account(
     Ok(Json(
         json!({ "message": "Akun admin diperbarui dan semua sesi aktifnya diakhiri." }),
     ))
+}
+
+pub(super) async fn admin_reset_admin_account_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let current_admin = authorized_super_admin(&state.pool, &headers).await?;
+    if current_admin.id == id {
+        return Err(ApiError::Conflict(
+            "Kata sandi akun yang sedang digunakan tidak dapat direset dari halaman ini.",
+        ));
+    }
+    let password_hash = hash_password(default_applicant_password())?;
+    let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    let result = sqlx::query(
+        "UPDATE admins SET password_hash = $1, must_change_password = TRUE, failed_login_attempts = 0, locked_until = NULL WHERE id = $2",
+    )
+    .bind(password_hash)
+    .bind(id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("Akun admin tidak ditemukan."));
+    }
+    sqlx::query("DELETE FROM admin_tokens WHERE admin_id = $1")
+        .bind(id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+    record_admin_audit(
+        &mut transaction,
+        current_admin.id,
+        "update",
+        "admin_account",
+        &id.to_string(),
+        json!({ "password_reset_to_default": true }),
+    )
+    .await
+    .map_err(internal_error)?;
+    transaction.commit().await.map_err(internal_error)?;
+    Ok(Json(json!({
+        "message": "Kata sandi admin direset ke kata sandi awal. Admin wajib menggantinya saat masuk berikutnya."
+    })))
 }
 
 pub(super) async fn admin_deactivate_admin_account(

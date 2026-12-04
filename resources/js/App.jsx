@@ -123,7 +123,8 @@ export default function App() {
   // Explicit sign-in from the login dialog: same as handleLogin plus a short welcome animation.
   function handleInteractiveLogin(newSession) {
     handleLogin(newSession)
-    if (!newSession.applicant?.must_change_password && newSession.applicant?.email) showTransition('login', 1100)
+    const active = newSession.admin ?? newSession.applicant
+    if (!active?.must_change_password && active?.email) showTransition('login', 1100)
   }
 
   async function runLogout(path, storageKey, clearSession) {
@@ -185,17 +186,24 @@ export default function App() {
     }
   }, [audience, isKnownPath])
 
-  const needsOnboarding = Boolean(session?.applicant && (session.applicant.must_change_password || !session.applicant.email))
+  const activeAccount = adminSession?.admin ?? session?.applicant
+  const needsOnboarding = Boolean(activeAccount && (activeAccount.must_change_password || !activeAccount.email))
 
   if (!isKnownPath && !needsOnboarding && previousAudience.current === audience) {
     return <NotFoundPage />
   }
 
   let view
-  if (adminSession) {
+  if (needsOnboarding) {
+    view = (
+      <FirstLoginPasswordChange
+        onComplete={handleLogin}
+        onLogout={adminSession ? handleAdminLogout : handleLogout}
+        session={adminSession ?? session}
+      />
+    )
+  } else if (adminSession) {
     view = <AdminDashboard onLogout={handleAdminLogout} onProfileUpdated={handleProfileUpdated} session={adminSession} />
-  } else if (needsOnboarding) {
-    view = <FirstLoginPasswordChange onComplete={handleLogin} onLogout={handleLogout} session={session} />
   } else {
     view = <JobCatalog onLogin={handleInteractiveLogin} onLogout={handleLogout} onProfileUpdated={handleProfileUpdated} session={session} sessionNotice={sessionNotice} />
   }
