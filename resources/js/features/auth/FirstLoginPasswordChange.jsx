@@ -6,10 +6,12 @@ import PasswordRequirements from '../../components/PasswordRequirements'
 import { meetsPasswordRequirements } from '../../components/passwordValidation'
 import { apiRequest } from '../../api'
 
-export default function FirstLoginPasswordChange({ onComplete, onLogout }) {
+export default function FirstLoginPasswordChange({ onComplete, onLogout, session }) {
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [pendingSession, setPendingSession] = useState(null)
+  const [pendingSession, setPendingSession] = useState(() => (
+    session?.applicant && !session.applicant.must_change_password && !session.applicant.email ? session : null
+  ))
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -32,15 +34,15 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout }) {
         method: 'POST',
         body: JSON.stringify({ new_password: newPassword }),
       })
-      const session = await apiRequest('/session')
-      if (!session || session.applicant?.must_change_password) {
+      const nextSession = await apiRequest('/session')
+      if (!nextSession || nextSession.applicant?.must_change_password) {
         throw new Error('Kata sandi belum berhasil diperbarui. Silakan coba lagi.')
       }
-      if (!session.applicant?.email) {
-        setPendingSession(session)
+      if (!nextSession.applicant?.email) {
+        setPendingSession(nextSession)
         return
       }
-      onComplete(session)
+      onComplete(nextSession)
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -53,7 +55,7 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout }) {
     if (!pendingSession) return
     const trimmed = email.trim()
     if (!trimmed) {
-      onComplete(pendingSession)
+      setError('Alamat Gmail wajib diisi.')
       return
     }
     setError('')
@@ -64,7 +66,10 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout }) {
         body: JSON.stringify({ name: pendingSession.applicant.name, email: trimmed }),
       })
       const updatedSession = await apiRequest('/session')
-      onComplete(updatedSession || pendingSession)
+      if (!updatedSession?.applicant?.email) {
+        throw new Error('Alamat Gmail belum berhasil disimpan. Silakan coba lagi.')
+      }
+      onComplete(updatedSession)
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -91,17 +96,18 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout }) {
               <header className="first-login-heading">
                 <span aria-hidden="true" className="first-login-icon"><Mail size={22} /></span>
                 <div>
-                  <h1 id="first-login-title">Tambahkan alamat Gmail</h1>
-                  <p>Kata sandi berhasil diperbarui. Silakan isi alamat Gmail aktif Anda untuk informasi dan pemulihan akun (opsional).</p>
+                  <h1 id="first-login-title">Lengkapi alamat Gmail</h1>
+                  <p>Silakan isi alamat Gmail aktif Anda untuk informasi akun dan pemberitahuan seleksi sebelum melanjutkan.</p>
                 </div>
               </header>
               <form className="account-settings-form first-login-form" onSubmit={(event) => void handleEmailSubmit(event)}>
-                <label>Alamat Gmail (opsional)
+                <label><span>Alamat Gmail <em>*</em></span>
                   <input
                     autoComplete="email"
                     maxLength={254}
                     onChange={(event) => setEmail(event.target.value)}
                     placeholder="contoh@gmail.com"
+                    required
                     type="email"
                     value={email}
                   />
@@ -111,8 +117,8 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout }) {
                   <button className="apply-button" disabled={isSubmitting} type="submit">
                     {isSubmitting ? 'Menyimpan...' : 'Simpan & lanjutkan'}
                   </button>
-                  <button className="first-login-logout" disabled={isSubmitting} onClick={() => onComplete(pendingSession)} type="button">
-                    Lewati dulu
+                  <button className="first-login-logout" disabled={isSubmitting} onClick={() => void handleLogout()} type="button">
+                    Keluar
                   </button>
                 </div>
               </form>
