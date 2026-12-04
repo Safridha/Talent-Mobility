@@ -798,7 +798,7 @@ pub(super) async fn admin_list_admin_accounts(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     authorized_super_admin(&state.pool, &headers).await?;
     let data = sqlx::query_as::<_, ManagedAdminAccount>(
-        "SELECT to_char(admins.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_login_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_login_at, to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_seen_at, admins.id, admins.name, admins.email, admins.employee_number, admins.created_at::text AS created_at, admins.is_active, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, CASE admins.admin_role WHEN 'super_admin' THEN 'Super Admin' WHEN 'admin' THEN 'Admin Operasional' WHEN 'division_head' THEN divisions.name WHEN 'department_head' THEN admin_departments.name END AS scope_label, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins LEFT JOIN divisions ON divisions.id = admins.division_id LEFT JOIN departments AS admin_departments ON admin_departments.id = admins.department_id ORDER BY admins.created_at DESC, admins.id DESC",
+        "SELECT to_char(admins.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_login_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_login_at, to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_seen_at, admins.id, admins.name, COALESCE(admins.email, '') AS email, admins.employee_number, admins.created_at::text AS created_at, admins.is_active, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, CASE admins.admin_role WHEN 'super_admin' THEN 'Super Admin' WHEN 'admin' THEN 'Admin Operasional' WHEN 'division_head' THEN divisions.name WHEN 'department_head' THEN admin_departments.name END AS scope_label, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins LEFT JOIN divisions ON divisions.id = admins.division_id LEFT JOIN departments AS admin_departments ON admin_departments.id = admins.department_id ORDER BY admins.created_at DESC, admins.id DESC",
     )
     .fetch_all(&state.pool)
     .await
@@ -818,9 +818,15 @@ pub(super) async fn admin_create_admin_account(
         ));
     }
     let name = account.name.trim();
-    let email = account.email.trim().to_ascii_lowercase();
-    validate_admin_account(name, &email, &account.password)?;
-    let employee_number = clean_profile_text(&account.employee_number, 40)?;
+    if name.is_empty() || name.len() > 200 {
+        return Err(ApiError::BadRequest(
+            "Nama wajib diisi dan maksimal 200 karakter.",
+        ));
+    }
+    let email = normalize_optional_email(Some(&account.email))?;
+    validate_admin_password(&account.password)?;
+    let employee_number = clean_profile_text(&account.employee_number, 40)?
+        .ok_or(ApiError::BadRequest("NIP wajib diisi."))?;
     validate_admin_scope(
         &state.pool,
         &account.admin_role,
@@ -838,7 +844,7 @@ pub(super) async fn admin_create_admin_account(
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
     let admin_id = match sqlx::query_scalar::<_, i64>("INSERT INTO admins (name, email, password_hash, admin_role, division_id, department_id, bureau_id, employee_number) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id")
         .bind(name)
-        .bind(email)
+        .bind(&email)
         .bind(password_hash)
         .bind(&account.admin_role)
         .bind(account.division_id)
@@ -870,7 +876,7 @@ pub(super) async fn admin_create_admin_account(
         &admin_id.to_string(),
         json!({
             "name": name,
-            "email": account.email.trim().to_ascii_lowercase(),
+            "email": email,
             "employee_number": employee_number,
             "admin_role": account.admin_role,
             "division_id": account.division_id,
@@ -899,8 +905,12 @@ pub(super) async fn admin_update_admin_account(
         ));
     }
     let name = account.name.trim();
-    let email = account.email.trim().to_ascii_lowercase();
-    validate_applicant_name_and_email(name, &email)?;
+    if name.is_empty() || name.len() > 200 {
+        return Err(ApiError::BadRequest(
+            "Nama wajib diisi dan maksimal 200 karakter.",
+        ));
+    }
+    let email = normalize_optional_email(Some(&account.email))?;
     validate_admin_scope(
         &state.pool,
         &account.admin_role,
@@ -921,7 +931,7 @@ pub(super) async fn admin_update_admin_account(
     .await
     .map_err(internal_error)?;
     let previous = sqlx::query_as::<_, (String, String, String, Option<i64>, Option<i64>, Option<i64>)>(
-        "SELECT name, email, admin_role, division_id, department_id, bureau_id FROM admins WHERE id = $1 FOR UPDATE",
+        "SELECT name, COALESCE(email, ''), admin_role, division_id, department_id, bureau_id FROM admins WHERE id = $1 FOR UPDATE",
     )
             .bind(id)
             .fetch_optional(&mut *transaction)
@@ -963,7 +973,8 @@ pub(super) async fn admin_update_admin_account(
             "Super Admin aktif terakhir tidak dapat diubah menjadi admin unit.",
         ));
     }
-    let employee_number = clean_profile_text(&account.employee_number, 40)?;
+    let employee_number = clean_profile_text(&account.employee_number, 40)?
+        .ok_or(ApiError::BadRequest("NIP wajib diisi."))?;
     let result = if let Some(password) = account.password.as_deref() {
         let password_hash = hash_password(password)?;
         sqlx::query("UPDATE admins SET name = $1, email = $2, password_hash = $3, failed_login_attempts = 0, locked_until = NULL, admin_role = $4, division_id = $5, department_id = $6, bureau_id = $7, employee_number = $9 WHERE id = $8")

@@ -419,8 +419,8 @@ export function AccountListManager({
         <input autoComplete="name" maxLength={200} onChange={(event) => setForm({ ...form, name: event.target.value })} required value={form.name} />
       </label>
       {isAdminAccount && (
-        <label><span>NIP (untuk login)</span>
-          <input inputMode="numeric" maxLength={40} onChange={(event) => setForm({ ...form, employee_number: event.target.value })} value={form.employee_number} />
+        <label><span>NIP (untuk login) <em>*</em></span>
+          <input inputMode="numeric" maxLength={40} onChange={(event) => setForm({ ...form, employee_number: event.target.value })} required value={form.employee_number} />
         </label>
       )}
       {!isAdminAccount && (
@@ -482,8 +482,8 @@ export function AccountListManager({
           </label>
         </>
       )}
-      <label><span>Email {isAdminAccount ? <em>*</em> : '(opsional)'}</span>
-        <input autoComplete="email" maxLength={254} onChange={(event) => setForm({ ...form, email: event.target.value })} required={isAdminAccount} type="email" value={form.email} />
+      <label><span>Email (opsional)</span>
+        <input autoComplete="email" maxLength={254} onChange={(event) => setForm({ ...form, email: event.target.value })} type="email" value={form.email} />
       </label>
       {isAdminAccount ? (
         <>

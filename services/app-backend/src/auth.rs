@@ -72,7 +72,7 @@ pub(super) async fn login(
     }
 
     let admin = sqlx::query_as::<_, AdminRecord>(
-        "SELECT admins.id, admins.name, admins.email, admins.password_hash, COALESCE(admins.locked_until > NOW(), FALSE) AS login_locked, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins WHERE (admins.employee_number = $1 OR admins.email = $2) AND admins.is_active = TRUE ORDER BY (admins.employee_number = $1) DESC LIMIT 1",
+        "SELECT admins.id, admins.name, COALESCE(admins.email, '') AS email, admins.password_hash, COALESCE(admins.locked_until > NOW(), FALSE) AS login_locked, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins WHERE (admins.employee_number = $1 OR admins.email = $2) AND admins.is_active = TRUE ORDER BY (admins.employee_number = $1) DESC LIMIT 1",
     )
     .bind(&identifier)
     .bind(&email)
@@ -150,7 +150,7 @@ pub(super) async fn admin_login(
     verify_turnstile(credentials.turnstile_token.as_deref()).await?;
 
     let admin = sqlx::query_as::<_, AdminRecord>(
-        "SELECT admins.id, admins.name, admins.email, admins.password_hash, COALESCE(admins.locked_until > NOW(), FALSE) AS login_locked, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins WHERE (admins.employee_number = $1 OR admins.email = $2) AND admins.is_active = TRUE ORDER BY (admins.employee_number = $1) DESC LIMIT 1",
+        "SELECT admins.id, admins.name, COALESCE(admins.email, '') AS email, admins.password_hash, COALESCE(admins.locked_until > NOW(), FALSE) AS login_locked, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins WHERE (admins.employee_number = $1 OR admins.email = $2) AND admins.is_active = TRUE ORDER BY (admins.employee_number = $1) DESC LIMIT 1",
     )
     .bind(&identifier)
     .bind(&email)
@@ -297,7 +297,7 @@ pub(super) async fn current_session(
     }
 
     let admin = sqlx::query_as::<_, AdminRecord>(
-        "SELECT admins.id, admins.name, admins.email, admins.password_hash, COALESCE(admins.locked_until > NOW(), FALSE) AS login_locked, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins WHERE admins.id = $1 AND admins.is_active = TRUE",
+        "SELECT admins.id, admins.name, COALESCE(admins.email, '') AS email, admins.password_hash, COALESCE(admins.locked_until > NOW(), FALSE) AS login_locked, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins WHERE admins.id = $1 AND admins.is_active = TRUE",
     )
     .bind(account.id)
     .fetch_optional(&state.pool)
@@ -370,7 +370,7 @@ pub(super) async fn get_account_profile(
             .await
             .map_err(internal_error)?
     } else {
-        sqlx::query_as::<_, (String, String, String)>("SELECT name, email, ''::TEXT FROM admins WHERE id = $1")
+        sqlx::query_as::<_, (String, String, String)>("SELECT name, COALESCE(email, ''), COALESCE(employee_number, '') FROM admins WHERE id = $1")
             .bind(account.id)
             .fetch_optional(&state.pool)
             .await
@@ -444,7 +444,7 @@ pub(super) async fn update_account_profile(
         }
     } else {
         let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-        let previous = sqlx::query_as::<_, (String, String, String)>(
+        let previous = sqlx::query_as::<_, (String, Option<String>, String)>(
             "SELECT name, email, admin_role FROM admins WHERE id = $1 FOR UPDATE",
         )
         .bind(account.id)
@@ -455,8 +455,7 @@ pub(super) async fn update_account_profile(
         let email = match request.email.as_deref() {
             None => previous.1.clone(),
             Some(value) => {
-                let email = normalize_optional_email(Some(value))?
-                    .ok_or(ApiError::BadRequest("Email wajib diisi."))?;
+                let email = normalize_optional_email(Some(value))?;
                 // Only the Super Admin may change the sign-in email of an admin account.
                 if email != previous.1 && previous.2 != "super_admin" {
                     return Err(ApiError::Forbidden);
@@ -465,7 +464,7 @@ pub(super) async fn update_account_profile(
             }
         };
         let profile = match sqlx::query_as::<_, (String, String, String)>(
-            "UPDATE admins SET name = $1, email = $2 WHERE id = $3 RETURNING name, email, ''::TEXT",
+            "UPDATE admins SET name = $1, email = $2 WHERE id = $3 RETURNING name, COALESCE(email, ''), COALESCE(employee_number, '')",
         )
         .bind(name)
         .bind(&email)

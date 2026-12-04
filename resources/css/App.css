@@ -1688,10 +1688,10 @@ button, a, .admin-tab, .admin-bottom-nav-item { -webkit-tap-highlight-color: tra
 .batch-banner-steps li.is-done, .batch-banner-steps li.is-current { color: #1e293b; }
 .batch-banner-step-date { color: #64748b; font-size: 11px; font-weight: 500; line-height: 1.35; }
 .batch-banner-steps li.is-current .batch-banner-step-date { color: var(--batch-accent); font-weight: 600; }
-.batch-banner-step-info { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 100%; max-width: 240px; margin-top: 4px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafc; color: #475569; font-size: 11.5px; font-weight: 500; line-height: 1.4; }
+.batch-banner-step-info { display: flex; flex-direction: column; align-items: center; gap: 3px; width: fit-content; max-width: 340px; margin-top: 4px; padding: 7px 12px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafc; color: #475569; font-size: 11.5px; font-weight: 500; line-height: 1.4; }
 .batch-banner-step-info .is-accent { color: var(--batch-accent); font-weight: 700; }
 .batch-banner-empty { margin: 10px 0 0; color: #52627b; font-size: 12.5px; text-align: center; }
-@media (max-width: 600px) { .batch-banner { padding: 14px 14px; } .batch-banner-steps li, .batch-banner-step-date { font-size: 10px; } .batch-banner-step-info { padding: 5px 6px; font-size: 10px; } }
+@media (max-width: 600px) { .batch-banner { padding: 14px 14px; } .batch-banner-steps li, .batch-banner-step-date { font-size: 10px; } .batch-banner-step-info { max-width: 100%; padding: 5px 6px; font-size: 10px; } }
 
 /* ===== Admin: batch periode ===== */
 .admin-batch-panel .admin-table-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }

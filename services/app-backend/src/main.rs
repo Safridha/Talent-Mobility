@@ -338,6 +338,7 @@ struct AdminAccountCreateRequest {
     name: String,
     #[serde(default)]
     employee_number: Option<String>,
+    #[serde(default)]
     email: String,
     password: String,
     admin_role: String,
@@ -352,6 +353,7 @@ struct AdminAccountUpdateRequest {
     name: String,
     #[serde(default)]
     employee_number: Option<String>,
+    #[serde(default)]
     email: String,
     password: Option<String>,
     admin_role: String,
@@ -1322,18 +1324,6 @@ fn validate_account_password(role: &str, password: &str) -> Result<(), ApiError>
     }
 }
 
-fn validate_applicant_name_and_email(name: &str, email: &str) -> Result<(), ApiError> {
-    if name.is_empty() || name.len() > 200 {
-        return Err(ApiError::BadRequest(
-            "Nama wajib diisi dan maksimal 200 karakter.",
-        ));
-    }
-    if !is_valid_email(email) {
-        return Err(ApiError::BadRequest("Format email tidak valid."));
-    }
-    Ok(())
-}
-
 struct CleanApplicantProfile {
     employee_number: Option<String>,
     division_id: Option<i64>,
@@ -1571,11 +1561,6 @@ fn normalize_optional_email(email: Option<&str>) -> Result<Option<String>, ApiEr
 
 fn validate_applicant_password(password: &str) -> Result<(), ApiError> {
     validate_password_strength(password)
-}
-
-fn validate_admin_account(name: &str, email: &str, password: &str) -> Result<(), ApiError> {
-    validate_applicant_name_and_email(name, email)?;
-    validate_admin_password(password)
 }
 
 fn validate_admin_password(password: &str) -> Result<(), ApiError> {
@@ -2247,7 +2232,7 @@ mod tests {
                 super_headers.clone(),
                 Json(AdminAccountCreateRequest {
                     name: name.to_owned(),
-                    employee_number: None,
+                    employee_number: Some(format!("9000{index}", index = email.len())),
                     email: email.to_owned(),
                     password: "Admin!Pass123".to_owned(),
                     admin_role: role.to_owned(),
@@ -2460,7 +2445,7 @@ mod tests {
             super_headers.clone(),
             Json(AdminAccountCreateRequest {
                 name: "Audit Operational Admin".to_owned(),
-                employee_number: None,
+                employee_number: Some("990001".to_owned()),
                 email: "operational@example.com".to_owned(),
                 password: "Admin!Pass123".to_owned(),
                 admin_role: "admin".to_owned(),
@@ -2754,7 +2739,7 @@ mod tests {
                 super_headers.clone(),
                 Json(AdminAccountCreateRequest {
                     name: email.to_owned(),
-                    employee_number: None,
+                    employee_number: Some(format!("88{}", email.split('@').next().unwrap_or("0"))),
                     email: email.to_owned(),
                     password: "Matrix!Pass123".to_owned(),
                     admin_role: "department_head".to_owned(),
@@ -3230,7 +3215,7 @@ mod tests {
             Path(kadep_id),
             Json(AdminAccountUpdateRequest {
                 name: "Updated Audit Department Head".to_owned(),
-                employee_number: None,
+                employee_number: Some("990002".to_owned()),
                 email: "kadep@example.com".to_owned(),
                 password: None,
                 admin_role: "department_head".to_owned(),
@@ -3764,7 +3749,10 @@ mod tests {
                     super_headers,
                     Json(AdminAccountCreateRequest {
                         name: email.clone(),
-                        employee_number: None,
+                        employee_number: Some(format!(
+                            "77{}",
+                            email.split('@').next().unwrap_or("0")
+                        )),
                         email,
                         password: "Admin!Pass123".to_owned(),
                         admin_role: "admin".to_owned(),
