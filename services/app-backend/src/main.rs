@@ -3745,7 +3745,7 @@ mod tests {
                 .unwrap()
                 == 1
         }
-        async fn must_auth::change_password(state: &AppState, id: i64) -> bool {
+        async fn must_change_password(state: &AppState, id: i64) -> bool {
             sqlx::query_scalar::<_, bool>(
                 "SELECT must_change_password FROM applicants WHERE id = $1",
             )
@@ -3926,7 +3926,7 @@ mod tests {
                 "reset forbidden [{label}]"
             );
             assert_eq!(
-                must_auth::change_password(&state, target).await,
+                must_change_password(&state, target).await,
                 can_reset,
                 "reset effect [{label}]"
             );
