@@ -2487,7 +2487,7 @@ mod tests {
         .await
         .unwrap();
         let kadep_headers = session_cookie_headers(&kadep_login_headers);
-        let _ = change_password(
+        let _ = change_account_password(
             State(state.clone()),
             kadep_headers.clone(),
             Json(ChangePasswordRequest {
@@ -2517,7 +2517,7 @@ mod tests {
         .await
         .unwrap();
         let kadiv_headers = session_cookie_headers(&kadiv_login_headers);
-        let _ = change_password(
+        let _ = change_account_password(
             State(state.clone()),
             kadiv_headers.clone(),
             Json(ChangePasswordRequest {
@@ -2547,7 +2547,7 @@ mod tests {
         .await
         .unwrap();
         let operational_headers = session_cookie_headers(&operational_login_headers);
-        let _ = change_password(
+        let _ = change_account_password(
             State(state.clone()),
             operational_headers.clone(),
             Json(ChangePasswordRequest {
@@ -2807,7 +2807,7 @@ mod tests {
             .await
             .unwrap();
             let headers = session_cookie_headers(&admin_login_headers);
-            let _ = change_password(
+            let _ = change_account_password(
                 State(state.clone()),
                 headers.clone(),
                 Json(ChangePasswordRequest {
