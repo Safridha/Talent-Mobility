@@ -3867,6 +3867,16 @@ mod tests {
                 .await
                 .unwrap_or_else(|_| panic!("admin for mask {mask:03b} should be created"));
             let headers = login_as(&state, &email).await;
+            let _ = change_account_password(
+                State(state.clone()),
+                headers.clone(),
+                Json(ChangePasswordRequest {
+                    current_password: None,
+                    new_password: "Admin!NewPass123".to_owned(),
+                }),
+            )
+            .await
+            .unwrap();
             let label = format!("edit={can_edit} reset={can_reset} delete={can_delete}");
 
             let nip = |n: u8| format!("77{mask}{n}00");
