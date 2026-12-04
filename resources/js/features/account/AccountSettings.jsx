@@ -340,13 +340,13 @@ export function AccountSettingsPage({
                 </>
               )}
               {canEditEmail ? (
-                <label>{session.role === 'applicant' ? 'Email (opsional)' : 'Email akun'}
+                <label><span>Alamat Gmail <em>*</em></span>
                   <input
                     autoComplete="email"
                     maxLength={254}
                     onChange={(event) => setEmail(event.target.value)}
-                    placeholder={session.role === 'applicant' ? 'nama@email.com (boleh dikosongkan)' : 'nama@email.com'}
-                    required={session.role !== 'applicant'}
+                    placeholder="contoh@gmail.com"
+                    required
                     type="email"
                     value={email}
                   />
