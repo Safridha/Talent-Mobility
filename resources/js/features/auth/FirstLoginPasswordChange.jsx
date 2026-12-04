@@ -101,7 +101,7 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout, session
                 <span aria-hidden="true" className="first-login-icon"><Mail size={22} /></span>
                 <div>
                   <h1 id="first-login-title">Lengkapi alamat Gmail</h1>
-                  <p>Kata sandi berhasil diperbarui. Silakan isi alamat Gmail aktif.</p>
+                  <p>Silakan isi alamat Gmail aktif.</p>
                 </div>
               </header>
               <form className="account-settings-form first-login-form" onSubmit={(event) => void handleEmailSubmit(event)}>
