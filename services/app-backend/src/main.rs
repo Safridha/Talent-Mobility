@@ -2232,7 +2232,10 @@ mod tests {
                 super_headers.clone(),
                 Json(AdminAccountCreateRequest {
                     name: name.to_owned(),
-                    employee_number: Some(format!("9000{index}", index = email.len())),
+                    employee_number: Some(format!(
+                        "9000{}",
+                        email.split('@').next().unwrap_or("admin")
+                    )),
                     email: email.to_owned(),
                     password: "Admin!Pass123".to_owned(),
                     admin_role: role.to_owned(),
