@@ -3802,8 +3802,8 @@ mod tests {
             let state = state.clone();
             let super_headers = super_headers.clone();
             async move {
-                admin_create_admin_account(
-                    State(state),
+                let result = admin_create_admin_account(
+                    State(state.clone()),
                     super_headers,
                     Json(AdminAccountCreateRequest {
                         name: email.clone(),
@@ -3811,7 +3811,7 @@ mod tests {
                             "77{}",
                             email.split('@').next().unwrap_or("0")
                         )),
-                        email,
+                        email: email.clone(),
                         password: Some("Admin!Pass123".to_owned()),
                         admin_role: "admin".to_owned(),
                         division_id: None,
@@ -3820,7 +3820,15 @@ mod tests {
                         permissions: Some(permissions),
                     }),
                 )
-                .await
+                .await;
+                if result.is_ok() {
+                    sqlx::query("UPDATE admins SET must_change_password = FALSE WHERE email = $1")
+                        .bind(&email)
+                        .execute(&state.pool)
+                        .await
+                        .unwrap();
+                }
+                result
             }
         };
 
