@@ -3879,7 +3879,7 @@ mod tests {
                 State(state.clone()),
                 headers.clone(),
                 Json(ChangePasswordRequest {
-                    current_password: None,
+                    current_password: Some("Admin!Pass123".to_owned()),
                     new_password: "Admin!NewPass123".to_owned(),
                 }),
             )
