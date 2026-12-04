@@ -3989,16 +3989,6 @@ mod tests {
         .await
         .unwrap();
         let headers = login_as(&state, "no-manage@example.com").await;
-        let _ = change_account_password(
-            State(state.clone()),
-            headers.clone(),
-            Json(ChangePasswordRequest {
-                current_password: None,
-                new_password: "Admin!NewPass123".to_owned(),
-            }),
-        )
-        .await
-        .unwrap();
         let target = new_applicant(&state, "7790000").await;
         assert!(is_forbidden(
             &admin_update_account(
