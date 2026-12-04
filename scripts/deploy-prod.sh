@@ -10,7 +10,7 @@
 #   2. Backup database (dump -Fc, diverifikasi). Gagal = deploy dibatalkan.
 #   3. Build image bertag versi (versi sebelumnya tetap ada untuk rollback).
 #   4. Langkah khusus aplikasi (mis. migrasi), lalu perbarui service.
-#   5. Cek health. Bila sehat: pemeriksaan tambahan aplikasi, lalu tag rilis vTAHUN.BULAN.TANGGAL[.n] + daftar perubahan, dipush.
+#   5. Cek health. Bila sehat: pemeriksaan tambahan aplikasi, tag rilis vTAHUN.BULAN.TANGGAL[.n], lalu bersihkan image lama & cache build kedaluwarsa.
 #
 # Opsi: --dry-run         hanya pemeriksaan + rencana, tidak mengubah apa pun
 #       --yes             setujui otomatis konfirmasi (mis. migrasi Pending)
@@ -85,4 +85,6 @@ compose ps || true
 echo "Sehat."
 app_post_check
 [ "$TAG" = 1 ] && make_release_tag
+prune_old_images
+prune_build_cache
 say "SELESAI: $APP versi $SHA"

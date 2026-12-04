@@ -22,7 +22,7 @@ Opsi deploy: `--dry-run`, `--yes` (setujui konfirmasi, mis. migrasi Pending), `-
 3. **Backup dulu:** dump database `-Fc` diverifikasi (`D:\backups\<app>\predeploy`, retensi 3). Gagal = deploy batal.
 4. **Image bertag versi** (`<image>:<sha>`): versi sebelumnya tetap tersimpan, jadi rollback tidak perlu build ulang.
 5. **Tag rilis otomatis** setelah health OK: `vTAHUN.BULAN.TANGGAL` (`.2`, `.3`, dst. bila beberapa kali sehari), berisi daftar perubahan sejak rilis sebelumnya, lalu dipush. Lihat riwayat: `git tag -n20`.
-6. **Rollback = deploy tag sebelumnya** memakai image yang tersimpan. **Migrasi database tidak dikembalikan**; bila rilis yang dibatalkan mengubah skema atau data, pulihkan dari backup (`D:\backups\README.md`). Image lama dibersihkan manual; sisakan beberapa versi terakhir.
+6. **Rollback = deploy tag sebelumnya** memakai image yang tersimpan. **Migrasi database tidak dikembalikan**; bila rilis yang dibatalkan mengubah skema atau data, pulihkan dari backup (`D:\backups\README.md`). Setelah deploy sehat, mesin rilis otomatis menyisakan maksimal **2 image rollback terbaru** (`KEEP_ROLLBACK_IMAGES=2`, ditambah versi aktif dan image yang masih dipakai container) serta membersihkan cache layer build yang kedaluwarsa (`> 168h`).
 
 ## 3. Pengaman env produksi
 

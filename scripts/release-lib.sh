@@ -4,7 +4,7 @@
 # MESIN RILIS STANDAR: berkas release-lib.sh, deploy-prod.sh, deploy-prod.ps1, rollback-prod.sh, rollback-prod.ps1 IDENTIK di
 # repo SuperApp, ProActPAL, dan Talent-Mobility. Perbedaan antar aplikasi hanya di scripts/release.conf.
 # Mengubah mesin: ubah di satu repo, salin byte-per-byte ke dua lainnya (versi ada di RELEASE_ENGINE_VERSION).
-RELEASE_ENGINE_VERSION=2
+RELEASE_ENGINE_VERSION=3
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
@@ -14,6 +14,10 @@ BACKUP_SCRIPT="${BACKUP_SCRIPT:-/mnt/d/backups/_shared/backup-pg.sh}"
 : "${APP:?release.conf: APP wajib}" "${ENV_FILE:?release.conf: ENV_FILE wajib}" "${DB_CONTAINER:?release.conf: DB_CONTAINER wajib}"
 HEALTH_TRIES="${HEALTH_TRIES:-30}"
 HEALTH_SLEEP="${HEALTH_SLEEP:-5}"
+KEEP_ROLLBACK_IMAGES="${KEEP_ROLLBACK_IMAGES:-2}"
+BUILD_CACHE_MAX_AGE="${BUILD_CACHE_MAX_AGE:-168h}"
+BUILD_CACHE_MAX_SPACE="${BUILD_CACHE_MAX_SPACE:-80GB}"
+BUILD_CACHE_RESERVED="${BUILD_CACHE_RESERVED:-40GB}"
 
 say()  { printf '\n==> %s\n' "$*"; }
 warn() { printf 'PERINGATAN: %s\n' "$*" >&2; }
@@ -120,6 +124,59 @@ make_release_tag() {
   g tag -a "$t" -m "Rilis produksi $APP $SHA" -m "Perubahan sejak ${prev:-awal}:
 $notes" >/dev/null || die "Gagal membuat tag."
   if g push origin "$t" >/dev/null 2>&1; then echo "Tag rilis: $t (sudah dipush)"; else warn "Tag $t dibuat lokal tetapi push gagal; jalankan: git push origin $t"; fi
+}
+
+# Sisakan versi aktif + KEEP_ROLLBACK_IMAGES (default 2) versi rollback terbaru per image di ROLLBACK_IMAGES,
+# selalu melindungi image yang sedang dipakai container serta membersihkan image dangling (<none>).
+prune_old_images() {
+  local keep_total=$(( KEEP_ROLLBACK_IMAGES + 1 ))
+  local -a used_refs=()
+  mapfile -t used_refs < <(docker ps -a --format '{{.Image}}' 2>/dev/null | sort -u)
+  local img t ref kept removed u in_use
+  for img in "${ROLLBACK_IMAGES[@]}"; do
+    kept=0
+    removed=0
+    while IFS= read -r t; do
+      [ -n "$t" ] || continue
+      ref="$img:$t"
+      in_use=0
+      if [ "$t" = "$SHA" ]; then
+        in_use=1
+      else
+        for u in "${used_refs[@]}"; do
+          [ "$u" = "$ref" ] && { in_use=1; break; }
+        done
+      fi
+      if [ "$kept" -lt "$keep_total" ] || [ "$in_use" = 1 ]; then
+        kept=$((kept + 1))
+        continue
+      fi
+      if docker image rm "$ref" >/dev/null 2>&1; then
+        removed=$((removed + 1))
+      fi
+    done < <(
+      docker images --format '{{.Tag}}' "$img" 2>/dev/null \
+        | grep -vxE '<none>|latest|local' \
+        | while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            printf '%s\t%s\n' "$(docker image inspect -f '{{.Created}}' "$img:$tag" 2>/dev/null || echo '1970-01-01T00:00:00Z')" "$tag"
+          done \
+        | LC_ALL=C sort -r \
+        | cut -f2
+    )
+    [ "$removed" -eq 0 ] || echo "Retensi image $img: dipertahankan=$kept, dihapus=$removed"
+  done
+  docker image prune -f >/dev/null 2>&1 || true
+}
+
+# Bersihkan cache layer build lama yang kedaluwarsa tanpa membuang layer aktif terbaru.
+prune_build_cache() {
+  docker builder prune -f \
+    --filter "until=${BUILD_CACHE_MAX_AGE}" \
+    --max-used-space "${BUILD_CACHE_MAX_SPACE}" \
+    --reserved-space "${BUILD_CACHE_RESERVED}" >/dev/null 2>&1 \
+  || docker builder prune -f --filter "until=${BUILD_CACHE_MAX_AGE}" >/dev/null 2>&1 \
+  || warn "Pembersihan cache build lama gagal (tidak memengaruhi rilis)."
 }
 
 # Hook bawaan (boleh ditimpa di release.conf).
