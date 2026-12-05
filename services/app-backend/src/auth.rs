@@ -36,7 +36,7 @@ pub(super) async fn login(
             ensure_applicant_login_unlocked(&state.pool, applicant.id).await?;
             let (token, token_hash) = create_token();
             sqlx::query(
-                "INSERT INTO applicant_tokens (token_hash, applicant_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '30 days')",
+                "INSERT INTO applicant_tokens (token_hash, applicant_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '6 months')",
             )
             .bind(token_hash)
             .bind(applicant.id)
@@ -99,7 +99,7 @@ pub(super) async fn login(
     ensure_admin_login_unlocked(&state.pool, admin.id).await?;
     let (token, token_hash) = create_token();
     sqlx::query(
-        "INSERT INTO admin_tokens (token_hash, admin_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '30 days')",
+        "INSERT INTO admin_tokens (token_hash, admin_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '6 months')",
     )
     .bind(token_hash)
     .bind(admin.id)
@@ -182,7 +182,7 @@ pub(super) async fn admin_login(
     ensure_admin_login_unlocked(&state.pool, admin.id).await?;
     let (token, token_hash) = create_token();
     sqlx::query(
-        "INSERT INTO admin_tokens (token_hash, admin_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '30 days')",
+        "INSERT INTO admin_tokens (token_hash, admin_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '6 months')",
     )
     .bind(token_hash)
     .bind(admin.id)
