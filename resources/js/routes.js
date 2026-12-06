@@ -6,6 +6,7 @@ export const ADMIN_VIEW_ROUTES = {
   units: 'unit-kerja',
   batches: 'batch-periode',
   audit: 'audit-log',
+  theme: 'tema',
 }
 
 export const LEGACY_ADMIN_ROUTE_ALIASES = {

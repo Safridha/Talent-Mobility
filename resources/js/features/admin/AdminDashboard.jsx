@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Building2, CheckCheck, Eye, FileText, CalendarRange, LayoutGrid, ShieldCheck, Users, X } from 'lucide-react'
+import { Bell, Building2, CheckCheck, Eye, FileText, CalendarRange, LayoutGrid, Palette, ShieldCheck, Users, X } from 'lucide-react'
 import { apiDownload, apiRequest } from '../../api'
 import Brand from '../../components/Brand'
 import AccountSettingsMenu from '../../components/account/AccountSettingsMenu'
@@ -17,6 +17,7 @@ import SuccessPopup from '../../components/SuccessPopup'
 import PushNotificationControl from '../../components/PushNotificationControl'
 import { UnitWorkManager } from './OrganizationManagers'
 import BatchManager from './BatchManager'
+import ThemeManager from './ThemeManager'
 import { AccountManager } from './AccountManagers'
 import { ApplicationReview } from './ApplicationReview'
 import { ApplicationDownloadMenu } from './ApplicationDownloadMenu'
@@ -36,6 +37,7 @@ const ADMIN_VIEW_PRESENTATION = {
   units: { label: 'Unit Kerja', shortLabel: 'Unit', icon: Building2 },
   batches: { label: 'Batch Periode', shortLabel: 'Batch', icon: CalendarRange },
   audit: { label: 'Riwayat Audit', shortLabel: 'Audit', icon: ShieldCheck },
+  theme: { label: 'Tema', shortLabel: 'Tema', icon: Palette },
 }
 // Excel gets every column; the PDF folds them into a few readable ones (name + NIP + email, etc.).
 
@@ -322,6 +324,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
       units: isSuperAdmin,
       batches: isSuperAdmin,
       audit: isSuperAdmin,
+      theme: isSuperAdmin,
     }
     return Object.keys(ADMIN_VIEW_ROUTES).filter((view) => access[view])
   }, [canManageApplicantAccounts, canViewApplications, isSuperAdmin])
@@ -580,6 +583,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
           />
         )}
         {activeView === 'batches' && isSuperAdmin && <BatchManager />}
+        {activeView === 'theme' && isSuperAdmin && <ThemeManager />}
         </>}
               </div>
             </div>

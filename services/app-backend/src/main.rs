@@ -48,6 +48,7 @@ mod files_cli;
 mod idempotency;
 mod jobs;
 mod push;
+mod theme;
 mod turnstile;
 mod zip_archive;
 
@@ -934,6 +935,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/organization", get(public_list_organization))
         .route("/api/batches/current", get(public_current_batch))
+        .route("/api/theme", get(theme::public_active_theme))
+        .route("/api/admin/theme", put(theme::admin_update_theme))
         .route(
             "/api/admin/batches",
             get(admin_list_batches).post(admin_create_batch),

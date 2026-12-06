@@ -1,7 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import JobCatalog from './features/applicant/JobCatalog'
 import { apiRequest } from './api'
+import { queryKeys } from './query/queryKeys'
+import { applyTheme } from './theme'
 
 // The admin dashboard and the forced password-change screen are only needed by some visitors, so they
 // load as separate chunks and the public job catalog stays small.
@@ -12,6 +14,7 @@ import SessionTransition from './components/SessionTransition'
 import { ADMIN_ROUTES, APPLICANT_ROUTES, GUEST_ROUTES } from './routes'
 import { goTo, usePathname } from './usePathRoute'
 import '../css/App.css'
+import '../css/themes.css'
 
 const APPLICANT_SESSION_KEY = 'talent-mobility:applicant-session'
 const ADMIN_SESSION_KEY = 'talent-mobility:admin-session'
@@ -36,6 +39,16 @@ function readStoredSession(key) {
 
 export default function App() {
   const queryClient = useQueryClient()
+  // Tema aktif dipakai semua pengguna (pelamar, tamu, admin); dicek ulang tiap menit agar perubahan admin terlihat.
+  const themeQuery = useQuery({
+    queryKey: queryKeys.publicTheme,
+    queryFn: () => apiRequest('/theme'),
+    refetchInterval: 60_000,
+  })
+  const activeTheme = themeQuery.data?.theme
+  useEffect(() => {
+    if (activeTheme) applyTheme(activeTheme, { animate: true })
+  }, [activeTheme])
   const [session, setSession] = useState(() => readStoredSession(APPLICANT_SESSION_KEY))
   const [adminSession, setAdminSession] = useState(() => readStoredSession(ADMIN_SESSION_KEY))
   const [sessionNotice, setSessionNotice] = useState('')
