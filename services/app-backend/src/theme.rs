@@ -2,7 +2,16 @@ use super::*;
 
 // Tema desain dan palet warna yang boleh dipilih. Harus sama dengan daftar di resources/js/themeCatalog.js.
 const THEME_IDS: &[&str] = &[
-    "default", "glass", "neo", "futur", "soft", "retro", "editorial", "minimal", "paper", "aurora",
+    "default",
+    "glass",
+    "neo",
+    "futur",
+    "soft",
+    "retro",
+    "editorial",
+    "minimal",
+    "paper",
+    "aurora",
 ];
 const PALETTE_IDS: &[&str] = &["biru", "ungu", "hijau"];
 const DEFAULT_THEME: &str = "default";
@@ -46,7 +55,9 @@ pub(super) async fn public_active_theme(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let active = fetch_active_theme(&state.pool).await?;
-    Ok(Json(json!({ "theme": active.theme, "palette": active.palette })))
+    Ok(Json(
+        json!({ "theme": active.theme, "palette": active.palette }),
+    ))
 }
 
 // Hanya super admin yang dapat mengubah tema; admin biasa mendapat 403.
@@ -63,7 +74,10 @@ pub(super) async fn admin_update_theme(
         return Err(ApiError::BadRequest("Palet warna tidak dikenal."));
     }
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    for (key, value) in [("active_theme", &request.theme), ("active_palette", &request.palette)] {
+    for (key, value) in [
+        ("active_theme", &request.theme),
+        ("active_palette", &request.palette),
+    ] {
         sqlx::query(
             "INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES ($1, $2, $3, NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()",
         )
