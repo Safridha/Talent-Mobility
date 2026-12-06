@@ -1948,3 +1948,21 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
 .theme-palette-dots i { width: 14px; height: 14px; margin-left: -3px; border: 2px solid var(--c-ffffff); border-radius: 50%; }
 .theme-palette-dots i:first-child { margin-left: 0; }
 .theme-palette-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Kartu berwarna per urutan dan status unit */
+.job-card.direct-application-card.card-accent-0 { --accent: var(--c-2563eb); }
+.job-card.direct-application-card.card-accent-1 { --accent: var(--c-7c3aed); }
+.job-card.direct-application-card.card-accent-2 { --accent: var(--c-047857); }
+.job-card.direct-application-card.card-accent-3 { --accent: var(--c-b45309); }
+.job-card.direct-application-card[class*="card-accent-"] {
+  border-top: 4px solid var(--accent);
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%);
+}
+.job-card.direct-application-card[class*="card-accent-"] .division-tag {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--c-ffffff));
+}
+.unit-status { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+.unit-status i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.unit-status.is-open { background: var(--c-d1fae5); color: var(--c-047857); }
+.unit-status.is-closed { background: var(--c-fee2e2); color: var(--c-991b1b); }
+.detail-modal .modal-heading { flex-wrap: wrap; }

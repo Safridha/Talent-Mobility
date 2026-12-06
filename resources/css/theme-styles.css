@@ -337,6 +337,16 @@
 [data-theme]:not([data-theme="default"]) .admin-table-panel,
 [data-theme]:not([data-theme="default"]) .organization-table,
 [data-theme]:not([data-theme="default"]) .applicant-notification-panel,
+[data-theme]:not([data-theme="default"]) .theme-preview-surface {
+  background: var(--t-surface);
+  border: var(--t-surface-border);
+  border-radius: var(--t-surface-radius);
+  box-shadow: var(--t-surface-shadow);
+  backdrop-filter: var(--t-surface-blur);
+  -webkit-backdrop-filter: var(--t-surface-blur);
+}
+
+/* Dialog dan modal selalu solid agar tidak tembus latar. */
 [data-theme]:not([data-theme="default"]) .detail-modal,
 [data-theme]:not([data-theme="default"]) .confirm-dialog,
 [data-theme]:not([data-theme="default"]) .auth-dialog,
@@ -345,14 +355,13 @@
 [data-theme]:not([data-theme="default"]) .application-progress-modal,
 [data-theme]:not([data-theme="default"]) .admin-compact-editor-modal,
 [data-theme]:not([data-theme="default"]) .direct-target-detail-modal,
-[data-theme]:not([data-theme="default"]) .pdf-preview-dialog,
-[data-theme]:not([data-theme="default"]) .theme-preview-surface {
-  background: var(--t-surface);
+[data-theme]:not([data-theme="default"]) .pdf-preview-dialog {
+  background: var(--c-ffffff);
   border: var(--t-surface-border);
   border-radius: var(--t-surface-radius);
   box-shadow: var(--t-surface-shadow);
-  backdrop-filter: var(--t-surface-blur);
-  -webkit-backdrop-filter: var(--t-surface-blur);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* Pratinjau tema di menu admin */

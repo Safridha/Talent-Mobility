@@ -636,17 +636,20 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                   <span>Pilih unit untuk melihat cakupan tugas atau mengajukan lamaran.</span>
                 </div>
                 <div className="job-grid public-job-grid direct-application-grid">
-                  {visibleTargets.map((target) => {
+                  {visibleTargets.map((target, index) => {
                     const hasApplied = appliedDirectTargetKeys.has(target.key)
                     const unitOpen = isUnitOpen(target)
                     const isApplying = applyingJobId === target.key
                     const kind = targetKind(target)
                     return (
-                      <article className="job-card direct-application-card" key={target.key}>
+                      <article className={`job-card direct-application-card card-accent-${index % 4}`} key={target.key}>
                         <div className="card-top">
                           <span className="division-tag"><Building2 size={14} /> <span>{target.division}</span></span>
                           <span className={`target-kind target-kind-${kind.tone}`}>{kind.label}</span>
                         </div>
+                        <span className={`unit-status ${unitOpen ? 'is-open' : 'is-closed'}`}>
+                          <i aria-hidden="true" />{unitOpen ? 'Dibuka untuk batch ini' : 'Belum dibuka'}
+                        </span>
                         <h2 title={target.title}>{target.title}</h2>
                         {target.target_level === 'bureau' && (
                           <div className="job-organization">
@@ -809,6 +812,9 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
           >
             <div className="modal-heading">
               <span className="division-tag"><Building2 size={14} /> {selectedDirectTarget.division}</span>
+              <span className={`unit-status ${isUnitOpen(selectedDirectTarget) ? 'is-open' : 'is-closed'}`}>
+                <i aria-hidden="true" />{isUnitOpen(selectedDirectTarget) ? 'Dibuka untuk batch ini' : 'Belum dibuka'}
+              </span>
               <button
                 aria-label="Tutup detail unit"
                 className="icon-button"
