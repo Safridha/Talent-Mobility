@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import date, timedelta
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Tumpukan tes terisolasi (diatur oleh scripts/staging-test.ps1): proyek, port, dan DB sendiri; tidak ada tunnel.
@@ -168,6 +169,19 @@ def batches():
     return admin.call('GET', '/api/admin/batches')[1]['data']
 
 
+TODAY = date.fromisoformat(sql("SELECT (NOW() AT TIME ZONE 'Asia/Jakarta')::date::text"))
+
+
+def day(offset):
+    """Tanggal `offset` hari dari hari ini (bukan tanggal tetap), agar tes tetap valid pada hari kapan pun."""
+    return (TODAY + timedelta(days=offset)).isoformat()
+
+
+def later(offset):
+    """Tanggal jauh di masa depan (tidak bertabrakan dengan batch uji yang berpusat di hari ini)."""
+    return (TODAY + timedelta(days=120 + offset)).isoformat()
+
+
 def payload(name, rs, re_, is_, ie, **extra):
     base = {'name': name, 'registration_start': rs, 'registration_end': re_, 'interview_start': is_, 'interview_end': ie,
             'all_units': True, 'max_applications': None, 'department_ids': [], 'bureau_ids': []}
@@ -178,32 +192,49 @@ def payload(name, rs, re_, is_, ie, **extra):
 print('\n== A. batch bawaan & fase publik ==')
 seed = batches()[0]
 check('migrasi membuat Batch 2026 untuk semua unit', seed['all_units'] and seed['name'] == 'Batch 2026', seed)
+sql(f"UPDATE application_batches SET registration_start = CURRENT_DATE - 2, registration_end = CURRENT_DATE + 5, interview_start = CURRENT_DATE + 6, interview_end = CURRENT_DATE + 30 WHERE id = {seed['id']}")
 phase = Client().call('GET', '/api/batches/current')[1]
 check('fase publik hari ini = registration', phase.get('phase') == 'registration', phase.get('phase'))
 
 print('\n== B. membuat / memvalidasi batch (API admin) ==')
-expect('bentrok dengan batch bawaan ditolak', admin.call('POST', '/api/admin/batches', payload('Bentrok', '2026-11-15', '2026-11-25', '2026-11-26', '2026-12-05')), 409, 'bentrok')
-expect('akhir pendaftaran sebelum mulai ditolak', admin.call('POST', '/api/admin/batches', payload('Salah 1', '2027-03-10', '2027-03-01', '2027-03-11', '2027-03-20')), 422)
-expect('wawancara harus setelah pendaftaran', admin.call('POST', '/api/admin/batches', payload('Salah 2', '2027-03-01', '2027-03-10', '2027-03-10', '2027-03-20')), 422, 'setelah pendaftaran')
-expect('pilihan manual tidak boleh kosong', admin.call('POST', '/api/admin/batches', payload('Kosong', '2027-03-01', '2027-03-10', '2027-03-11', '2027-03-20', all_units=False)), 422, 'minimal satu')
-expect('id departemen palsu ditolak', admin.call('POST', '/api/admin/batches', payload('Dept Ngawur', '2027-03-01', '2027-03-10', '2027-03-11', '2027-03-20', all_units=False, department_ids=[999999])), 422)
-expect('id biro/bengkel palsu ditolak', admin.call('POST', '/api/admin/batches', payload('Biro Ngawur', '2027-03-01', '2027-03-10', '2027-03-11', '2027-03-20', all_units=False, bureau_ids=[999999])), 422)
-expect('batas lamaran tidak valid ditolak', admin.call('POST', '/api/admin/batches', payload('Limit', '2027-03-01', '2027-03-10', '2027-03-11', '2027-03-20', max_applications=0)), 422)
-expect('nama ganda (tanpa peduli huruf besar) ditolak', admin.call('POST', '/api/admin/batches', payload('  batch 2026 ', '2028-01-01', '2028-01-10', '2028-01-11', '2028-01-20')), 409, 'nama')
-future = expect('buat batch mendatang dengan satu biro dibuka', admin.call('POST', '/api/admin/batches', payload('Batch Masa Depan', '2027-03-01', '2027-03-10', '2027-03-11', '2027-03-20', all_units=False, bureau_ids=[bur1])), 200)
+expect('bentrok dengan batch bawaan ditolak', admin.call('POST', '/api/admin/batches', payload('Bentrok', day(-1), day(3), day(4), day(10))), 409, 'bentrok')
+expect('akhir pendaftaran sebelum mulai ditolak', admin.call('POST', '/api/admin/batches', payload('Salah 1', later(9), later(0), later(10), later(19))), 422)
+expect('wawancara harus setelah pendaftaran', admin.call('POST', '/api/admin/batches', payload('Salah 2', later(0), later(9), later(9), later(19))), 422, 'setelah pendaftaran')
+expect('pilihan manual tidak boleh kosong', admin.call('POST', '/api/admin/batches', payload('Kosong', later(0), later(9), later(10), later(19), all_units=False)), 422, 'minimal satu')
+expect('id departemen palsu ditolak', admin.call('POST', '/api/admin/batches', payload('Dept Ngawur', later(0), later(9), later(10), later(19), all_units=False, department_ids=[999999])), 422)
+expect('id biro/bengkel palsu ditolak', admin.call('POST', '/api/admin/batches', payload('Biro Ngawur', later(0), later(9), later(10), later(19), all_units=False, bureau_ids=[999999])), 422)
+expect('batas lamaran tidak valid ditolak', admin.call('POST', '/api/admin/batches', payload('Limit', later(0), later(9), later(10), later(19), max_applications=0)), 422)
+expect('nama ganda (tanpa peduli huruf besar) ditolak', admin.call('POST', '/api/admin/batches', payload('  batch 2026 ', later(200), later(209), later(210), later(219))), 409, 'nama')
+future = expect('buat batch mendatang dengan satu biro dibuka', admin.call('POST', '/api/admin/batches', payload('Batch Masa Depan', later(0), later(9), later(10), later(19), all_units=False, bureau_ids=[bur1])), 200)
 future_id = future.get('id')
 row = next((b for b in batches() if b['id'] == future_id), {})
 check('bureau_ids tersimpan', row.get('bureau_ids') == [bur1] and row.get('department_ids') == [], row)
-expect('ubah batch mendatang (nama + departemen utuh + biro)', admin.call('PUT', f'/api/admin/batches/{future_id}', payload('Batch Masa Depan 2', '2027-03-01', '2027-03-10', '2027-03-11', '2027-03-20', all_units=False, department_ids=[dept_a], bureau_ids=[bur2], max_applications=5)), 200)
+expect('ubah batch mendatang (nama + departemen utuh + biro)', admin.call('PUT', f'/api/admin/batches/{future_id}', payload('Batch Masa Depan 2', later(0), later(9), later(10), later(19), all_units=False, department_ids=[dept_a], bureau_ids=[bur2], max_applications=5)), 200)
 row = next((b for b in batches() if b['id'] == future_id), {})
 check('perubahan tersimpan (nama, departemen, biro, batas)', row.get('name') == 'Batch Masa Depan 2' and row.get('department_ids') == [dept_a] and row.get('bureau_ids') == [bur2] and row.get('max_applications') == 5, row)
-expect('mengubah dengan tanggal sendiri tidak dianggap bentrok', admin.call('PUT', f'/api/admin/batches/{future_id}', payload('Batch Masa Depan 2', '2027-03-01', '2027-03-10', '2027-03-11', '2027-03-20')), 200)
+expect('mengubah dengan tanggal sendiri tidak dianggap bentrok', admin.call('PUT', f'/api/admin/batches/{future_id}', payload('Batch Masa Depan 2', later(0), later(9), later(10), later(19))), 200)
 row = next((b for b in batches() if b['id'] == future_id), {})
 check('beralih ke semua unit menghapus pilihan manual', row.get('all_units') and row.get('department_ids') == [] and row.get('bureau_ids') == [], row)
-expect('ubah yang menabrak batch lain ditolak', admin.call('PUT', f'/api/admin/batches/{future_id}', payload('Batch Masa Depan 2', '2026-12-20', '2027-03-10', '2027-03-11', '2027-03-20')), 409)
+expect('ubah yang menabrak batch lain ditolak', admin.call('PUT', f'/api/admin/batches/{future_id}', payload('Batch Masa Depan 2', day(10), later(9), later(10), later(19))), 409)
 expect('hapus batch mendatang yang kosong', admin.call('DELETE', f'/api/admin/batches/{future_id}'), 200)
-past = expect('buat batch lampau', admin.call('POST', '/api/admin/batches', payload('Batch Lampau', '2025-03-01', '2025-03-10', '2025-03-11', '2025-03-20')), 200)
-expect('batch SELESAI tidak bisa diubah (penjaga API)', admin.call('PUT', f"/api/admin/batches/{past.get('id')}", payload('Batch Lampau Baru', '2025-03-01', '2025-03-10', '2025-03-11', '2025-03-20')), 409, 'selesai')
+
+print('\n== B2. idempotensi batch (klik ganda / retry dengan Idempotency-Key yang sama) ==')
+create_key = uuid.uuid4().hex
+kw = payload('Batch Kunci', later(400), later(405), later(406), later(415))
+first = admin.call('POST', '/api/admin/batches', kw, headers={'Idempotency-Key': create_key})
+second = admin.call('POST', '/api/admin/batches', kw, headers={'Idempotency-Key': create_key})
+check('create dengan kunci sama -> 200 dua kali', first[0] == 200 and second[0] == 200, (first[0], second[0]))
+check('retry create mengembalikan batch yang sama (bukan 409 nama ganda)',
+      first[0] == 200 and second[0] == 200 and first[1].get('id') == second[1].get('id'), (first, second))
+check('batch kunci tercatat sekali', sum(1 for x in batches() if x['name'] == 'Batch Kunci') == 1)
+kid = first[1].get('id')
+del_key = uuid.uuid4().hex
+d1 = admin.call('DELETE', f'/api/admin/batches/{kid}', headers={'Idempotency-Key': del_key})
+d2 = admin.call('DELETE', f'/api/admin/batches/{kid}', headers={'Idempotency-Key': del_key})
+check('delete dengan kunci sama dua kali -> keduanya 200 (retry tidak 404)', d1[0] == 200 and d2[0] == 200, (d1[0], d2[0]))
+expect('delete tanpa kunci pada batch yang sudah hilang -> 404', admin.call('DELETE', f'/api/admin/batches/{kid}'), 404)
+past = expect('buat batch lampau', admin.call('POST', '/api/admin/batches', payload('Batch Lampau', day(-200), day(-191), day(-190), day(-181))), 200)
+expect('batch SELESAI tidak bisa diubah (penjaga API)', admin.call('PUT', f"/api/admin/batches/{past.get('id')}", payload('Batch Lampau Baru', day(-200), day(-191), day(-190), day(-181))), 409, 'selesai')
 expect('batch tidak ada -> 404 saat diubah', admin.call('PUT', '/api/admin/batches/987654', payload('Hantu', '2029-01-01', '2029-01-10', '2029-01-11', '2029-01-20')), 404)
 expect('hapus batch lampau yang kosong', admin.call('DELETE', f"/api/admin/batches/{past.get('id')}"), 200)
 code, _ = applicants[1][0].call('GET', '/api/admin/batches')
@@ -213,15 +244,15 @@ print('\n== C. pendaftaran pelamar vs unit yang dibuka ==')
 seed_id = seed['id']
 expect('batch semua-unit: Dept A boleh', apply(1, dept_a), 200)
 expect('target yang sama dua kali diblokir', apply(1, dept_a), 409)
-expect('atur batch manual: Dept A utuh + Biro Satu saja', admin.call('PUT', f'/api/admin/batches/{seed_id}', payload('Batch 2026', '2026-11-10', '2026-11-30', '2026-12-01', '2026-12-31', all_units=False, department_ids=[dept_a], bureau_ids=[bur1], max_applications=3)), 200)
+expect('atur batch manual: Dept A utuh + Biro Satu saja', admin.call('PUT', f'/api/admin/batches/{seed_id}', payload('Batch 2026', day(-2), day(5), day(6), day(30), all_units=False, department_ids=[dept_a], bureau_ids=[bur1], max_applications=3)), 200)
 expect('Dept A (dibuka utuh) boleh untuk pelamar lain', apply(2, dept_a), 200)
 expect('Dept B (tidak dibuka) diblokir', apply(2, dept_b), 409, 'tidak dibuka')
 expect('Dept C utuh (hanya satu biro dibuka) diblokir', apply(2, dept_c), 409, 'tidak dibuka')
 expect('Biro Satu (dibuka sendiri) boleh', apply(2, dept_c, bur1), 200)
 expect('Bengkel Dua (saudara, tidak dibuka) diblokir', apply(3, dept_c, bur2), 409, 'tidak dibuka')
-expect('buka Dept C utuh lewat ubah batch', admin.call('PUT', f'/api/admin/batches/{seed_id}', payload('Batch 2026', '2026-11-10', '2026-11-30', '2026-12-01', '2026-12-31', all_units=False, department_ids=[dept_a, dept_c], max_applications=3)), 200)
+expect('buka Dept C utuh lewat ubah batch', admin.call('PUT', f'/api/admin/batches/{seed_id}', payload('Batch 2026', day(-2), day(5), day(6), day(30), all_units=False, department_ids=[dept_a, dept_c], max_applications=3)), 200)
 expect('Bengkel Dua boleh setelah Dept C utuh dibuka', apply(3, dept_c, bur2), 200)
-expect('batas 2 lamaran diterapkan lewat ubah batch', admin.call('PUT', f'/api/admin/batches/{seed_id}', payload('Batch 2026', '2026-11-10', '2026-11-30', '2026-12-01', '2026-12-31', max_applications=2)), 200)
+expect('batas 2 lamaran diterapkan lewat ubah batch', admin.call('PUT', f'/api/admin/batches/{seed_id}', payload('Batch 2026', day(-2), day(5), day(6), day(30), max_applications=2)), 200)
 expect('pelamar 2 sudah punya 2 lamaran -> batas memblokir yang ke-3', apply(2, dept_c), 409)
 check('lamaran terhubung ke batch', sql(f"SELECT count(*) FROM applications WHERE batch_id = {seed_id}") == sql('SELECT count(*) FROM applications'), sql('SELECT count(*), count(batch_id) FROM applications'))
 expect('batch yang punya lamaran tidak bisa dihapus', admin.call('DELETE', f'/api/admin/batches/{seed_id}'), 409)
@@ -256,7 +287,7 @@ time.sleep(4)
 check('menjalankan ulang tidak mengirim notifikasi ganda', int(sql(reason_sql)) == 3, sql(reason_sql))
 admin = Client()
 admin.login(*ADMIN)
-expect('batch yang sudah berakhir terkunci untuk diubah', admin.call('PUT', f'/api/admin/batches/{seed_id}', payload('Batch 2026', '2026-11-10', '2026-11-30', '2026-12-01', '2026-12-31')), 409, 'selesai')
+expect('batch yang sudah berakhir terkunci untuk diubah', admin.call('PUT', f'/api/admin/batches/{seed_id}', payload('Batch 2026', day(-2), day(5), day(6), day(30))), 409, 'selesai')
 kept = [x for x in batches() if x['id'] == seed_id][0]
 check('batch terkunci tetap utuh', kept['max_applications'] == 2, kept)
 
