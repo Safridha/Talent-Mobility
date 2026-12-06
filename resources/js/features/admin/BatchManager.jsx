@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarRange, Check, ChevronDown, ChevronRight, Lock, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { apiRequest } from '../../api'
@@ -243,6 +243,9 @@ export default function BatchManager() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [deleting, setDeleting] = useState(null)
+  // Satu kunci per aksi: klik ganda atau percobaan ulang memakai kunci yang sama sehingga tidak membuat data dobel.
+  const createKey = useRef('')
+  const deleteKey = useRef('')
   const batchesQuery = useQuery({ queryKey: queryKeys.adminBatches, queryFn: () => apiRequest('/admin/batches') })
   const organizationQuery = useQuery({ queryKey: queryKeys.adminOrganization, queryFn: () => apiRequest('/admin/organization') })
   const batches = useMemo(() => batchesQuery.data?.data ?? [], [batchesQuery.data])
@@ -263,6 +266,7 @@ export default function BatchManager() {
     mutationFn: (payload) => apiRequest(editingId ? `/admin/batches/${editingId}` : '/admin/batches', {
       method: editingId ? 'PUT' : 'POST',
       body: JSON.stringify(payload),
+      headers: !editingId && createKey.current ? { 'Idempotency-Key': createKey.current } : undefined,
     }),
     onSuccess: async (result) => {
       setNotice(result.message)
@@ -271,7 +275,10 @@ export default function BatchManager() {
     },
   })
   const deleteMutation = useMutation({
-    mutationFn: (batch) => apiRequest(`/admin/batches/${batch.id}`, { method: 'DELETE' }),
+    mutationFn: (batch) => apiRequest(`/admin/batches/${batch.id}`, {
+      method: 'DELETE',
+      headers: deleteKey.current ? { 'Idempotency-Key': deleteKey.current } : undefined,
+    }),
     onSuccess: async (result) => {
       setNotice(result.message)
       setDeleting(null)
@@ -281,6 +288,7 @@ export default function BatchManager() {
   })
 
   function openCreate() {
+    createKey.current = crypto.randomUUID()
     setEditingId(null)
     setError('')
     setForm({ ...EMPTY_FORM })
@@ -392,7 +400,7 @@ export default function BatchManager() {
                             aria-label={`Hapus ${batch.name}`}
                             className="admin-small-button admin-icon-button danger"
                             disabled={batch.application_count > 0}
-                            onClick={() => { setError(''); setDeleting(batch) }}
+                            onClick={() => { setError(''); deleteKey.current = crypto.randomUUID(); setDeleting(batch) }}
                             title={batch.application_count > 0 ? 'Batch yang sudah memiliki lamaran tidak dapat dihapus' : 'Hapus batch'}
                             type="button"
                           ><Trash2 aria-hidden="true" size={14} /></button>

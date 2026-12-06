@@ -312,14 +312,41 @@ pub(super) async fn admin_list_batches(
     Ok(Json(json!({ "data": data, "today": today })))
 }
 
+/// Canonical fingerprint of a batch definition, used to detect a reused idempotency key for a different batch.
+fn batch_fingerprint(batch: &ValidBatch) -> String {
+    let canonical = serde_json::to_vec(&json!({
+        "name": batch.name,
+        "registration": [batch.registration_start, batch.registration_end],
+        "interview": [batch.interview_start, batch.interview_end],
+        "all_units": batch.all_units,
+        "max_applications": batch.max_applications,
+        "department_ids": batch.department_ids,
+        "bureau_ids": batch.bureau_ids,
+    }))
+    .unwrap_or_default();
+    request_fingerprint(&[&canonical])
+}
+
 pub(super) async fn admin_create_batch(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<BatchRequest>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<(HeaderMap, Json<serde_json::Value>), ApiError> {
     let admin = authorized_super_admin(&state.pool, &headers).await?;
+    let idempotency_key = read_idempotency_key(&headers)?;
     let batch = validate_batch(request)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    // Idempotency: a double click or retry with the same key replays the first result instead of
+    // failing with "Nama batch sudah digunakan".
+    let idempotency_scope = format!("batch-create:{}", admin.id);
+    if let Some(key) = &idempotency_key {
+        let fingerprint = batch_fingerprint(&batch);
+        if let Claim::Replay(response) =
+            claim_idempotency_key(&mut transaction, &idempotency_scope, key, &fingerprint).await?
+        {
+            return Ok((replayed_headers(), Json(response)));
+        }
+    }
     ensure_no_overlap(&mut transaction, &batch, None).await?;
     ensure_departments_exist(&mut transaction, &batch.department_ids).await?;
     ensure_bureaus_exist(&mut transaction, &batch.bureau_ids).await?;
@@ -363,10 +390,12 @@ pub(super) async fn admin_create_batch(
     )
     .await
     .map_err(internal_error)?;
+    let response = json!({ "id": batch_id, "message": "Batch berhasil dibuat." });
+    if let Some(key) = &idempotency_key {
+        complete_idempotency_key(&mut transaction, &idempotency_scope, key, &response).await?;
+    }
     transaction.commit().await.map_err(internal_error)?;
-    Ok(Json(
-        json!({ "id": batch_id, "message": "Batch berhasil dibuat." }),
-    ))
+    Ok((HeaderMap::new(), Json(response)))
 }
 
 /// A batch whose selection and interview period is over is history: it can no longer be edited.
@@ -456,9 +485,21 @@ pub(super) async fn admin_delete_batch(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(batch_id): Path<i64>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<(HeaderMap, Json<serde_json::Value>), ApiError> {
     let admin = authorized_super_admin(&state.pool, &headers).await?;
+    let idempotency_key = read_idempotency_key(&headers)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    // Claimed before the row lock below: a retry that waits for a concurrent delete then replays
+    // its success instead of finding the batch gone and reporting 404.
+    let idempotency_scope = format!("batch-delete:{}", admin.id);
+    if let Some(key) = &idempotency_key {
+        let fingerprint = request_fingerprint(&[batch_id.to_string().as_bytes()]);
+        if let Claim::Replay(response) =
+            claim_idempotency_key(&mut transaction, &idempotency_scope, key, &fingerprint).await?
+        {
+            return Ok((replayed_headers(), Json(response)));
+        }
+    }
     let name = sqlx::query_scalar::<_, String>(
         "SELECT name FROM application_batches WHERE id = $1 FOR UPDATE",
     )
@@ -478,11 +519,20 @@ pub(super) async fn admin_delete_batch(
             "Batch sudah memiliki lamaran sehingga tidak dapat dihapus.",
         ));
     }
-    sqlx::query("DELETE FROM application_batches WHERE id = $1")
+    match sqlx::query("DELETE FROM application_batches WHERE id = $1")
         .bind(batch_id)
         .execute(&mut *transaction)
         .await
-        .map_err(internal_error)?;
+    {
+        Ok(_) => {}
+        // An application submitted after the count above blocks the delete (ON DELETE RESTRICT).
+        Err(error) if is_foreign_key_violation(&error) => {
+            return Err(ApiError::Conflict(
+                "Batch sudah memiliki lamaran sehingga tidak dapat dihapus.",
+            ));
+        }
+        Err(error) => return Err(internal_error(error)),
+    }
     record_admin_audit(
         &mut transaction,
         admin.id,
@@ -493,8 +543,12 @@ pub(super) async fn admin_delete_batch(
     )
     .await
     .map_err(internal_error)?;
+    let response = json!({ "message": "Batch berhasil dihapus." });
+    if let Some(key) = &idempotency_key {
+        complete_idempotency_key(&mut transaction, &idempotency_scope, key, &response).await?;
+    }
     transaction.commit().await.map_err(internal_error)?;
-    Ok(Json(json!({ "message": "Batch berhasil dihapus." })))
+    Ok((HeaderMap::new(), Json(response)))
 }
 
 /// Phase of the recruitment cycle on a given day:
@@ -853,6 +907,36 @@ mod tests {
 
         fn valid(rs: &str, re: &str, is: &str, ie: &str) -> ValidBatch {
             validate_batch(request(rs, re, is, ie)).unwrap()
+        }
+
+        #[sqlx::test(migrations = "./migrations")]
+        async fn repeated_batch_requests_with_same_key_replay_the_first_result(pool: PgPool) {
+            let scope = "batch-create:test";
+            let key = "batch-key-0001";
+            let mut first = pool.begin().await.unwrap();
+            assert!(matches!(
+                claim_idempotency_key(&mut first, scope, key, "fp")
+                    .await
+                    .unwrap(),
+                Claim::Fresh
+            ));
+            complete_idempotency_key(&mut first, scope, key, &json!({ "id": 7 }))
+                .await
+                .unwrap();
+            first.commit().await.unwrap();
+
+            let mut retry = pool.begin().await.unwrap();
+            match claim_idempotency_key(&mut retry, scope, key, "fp")
+                .await
+                .unwrap()
+            {
+                Claim::Replay(response) => assert_eq!(response, json!({ "id": 7 })),
+                Claim::Fresh => panic!("retry must replay the stored response"),
+            }
+            // The same key for a different request is rejected rather than replayed.
+            assert!(claim_idempotency_key(&mut retry, scope, key, "other")
+                .await
+                .is_err());
         }
 
         #[sqlx::test(migrations = "./migrations")]
