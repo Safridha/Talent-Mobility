@@ -636,13 +636,13 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                   <span>Pilih unit untuk melihat cakupan tugas atau mengajukan lamaran.</span>
                 </div>
                 <div className="job-grid public-job-grid direct-application-grid">
-                  {visibleTargets.map((target, index) => {
+                  {visibleTargets.map((target) => {
                     const hasApplied = appliedDirectTargetKeys.has(target.key)
                     const unitOpen = isUnitOpen(target)
                     const isApplying = applyingJobId === target.key
                     const kind = targetKind(target)
                     return (
-                      <article className={`job-card direct-application-card card-accent-${index % 4}`} key={target.key}>
+                      <article className={`job-card direct-application-card card-accent-${kind.tone}`} key={target.key}>
                         <div className="card-top">
                           <span className="division-tag"><Building2 size={14} /> <span>{target.division}</span></span>
                           <span className={`target-kind target-kind-${kind.tone}`}>{kind.label}</span>

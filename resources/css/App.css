@@ -1949,10 +1949,9 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
 .theme-palette-dots i:first-child { margin-left: 0; }
 .theme-palette-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Kartu berwarna per urutan dan status unit */
-.job-card.direct-application-card.card-accent-0 { --accent: var(--c-2563eb); }
-.job-card.direct-application-card.card-accent-1 { --accent: var(--c-7c3aed); }
-.job-card.direct-application-card.card-accent-2 { --accent: var(--c-047857); }
-.job-card.direct-application-card.card-accent-3 { --accent: var(--c-b45309); }
+.job-card.direct-application-card.card-accent-department { --accent: var(--c-4338ca); }
+.job-card.direct-application-card.card-accent-bureau { --accent: var(--c-047857); }
+.job-card.direct-application-card.card-accent-workshop { --accent: var(--c-b45309); }
 .job-card.direct-application-card[class*="card-accent-"] {
   border-top: 4px solid var(--accent);
   background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%);
