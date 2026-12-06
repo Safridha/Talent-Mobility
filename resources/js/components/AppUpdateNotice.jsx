@@ -4,9 +4,13 @@ import { RefreshCw } from 'lucide-react'
 const COUNTDOWN_SECONDS = 5
 const RING_LENGTH = 2 * Math.PI * 14
 
+// Hanya aset build aplikasi (/assets/ hasil Vite) yang dihitung. Skrip pihak ketiga seperti beacon Cloudflare
+// ikut disisipkan di tiap halaman dan berbeda antara salinan di browser dan respons server, sehingga
+// tanpa filter ini perbandingan build bisa salah dan pembaruan tidak terdeteksi dengan benar.
 function getBuildAssetSignature(documentNode) {
   return [...documentNode.querySelectorAll('script[type="module"][src], link[rel="stylesheet"][href]')]
-    .map((asset) => asset.getAttribute('src') || asset.getAttribute('href'))
+    .map((asset) => asset.getAttribute('src') || asset.getAttribute('href') || '')
+    .filter((path) => path.includes('/assets/'))
     .sort()
     .join('|')
 }
