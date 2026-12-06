@@ -7,6 +7,9 @@
 /* ---------- Token per tema ---------- */
 
 [data-theme="glass"] {
+  --t-btn-secondary-shadow: 0 4px 12px rgba(15, 23, 42, .08);
+  --t-menu-radius: 14px;
+  --t-menu-shadow: 0 18px 40px rgba(15, 23, 42, .16);
   --t-body-bg: radial-gradient(1200px 800px at 0% 0%, var(--c-dbeafe) 0%, transparent 60%), radial-gradient(1000px 700px at 100% 0%, var(--c-d1fae5) 0%, transparent 55%), linear-gradient(160deg, var(--c-f1f5f9), var(--c-eff6ff));
   --t-app-bg: transparent;
   --t-font-body: Poppins, system-ui, sans-serif;
@@ -37,6 +40,9 @@
 }
 
 [data-theme="neo"] {
+  --t-btn-secondary-shadow: 3px 3px 0 var(--c-172033);
+  --t-menu-radius: 6px;
+  --t-menu-shadow: 6px 6px 0 var(--c-172033);
   --t-body-bg: radial-gradient(rgba(23, 32, 51, .14) 1px, transparent 1.4px) 0 0 / 18px 18px, #fff8e7;
   --t-app-bg: transparent;
   --t-font-body: Poppins, system-ui, sans-serif;
@@ -54,7 +60,7 @@
   --t-hero-radius: 8px;
   --t-header-bg: var(--c-1e3a8a);
   --t-header-shadow: 0 5px 0 var(--c-172033);
-  --t-btn-bg: var(--c-2563eb);
+  --t-btn-bg: var(--c-1e3a8a);
   --t-btn-fg: #fff;
   --t-btn-border: 3px solid var(--c-172033);
   --t-btn-radius: 6px;
@@ -67,6 +73,9 @@
 }
 
 [data-theme="futur"] {
+  --t-btn-secondary-shadow: 0 0 12px rgba(37, 99, 235, .25);
+  --t-menu-radius: 4px;
+  --t-menu-shadow: 0 0 24px rgba(37, 99, 235, .28);
   --t-body-bg: linear-gradient(rgba(37, 99, 235, .07) 1px, transparent 1px) 0 0 / 40px 40px, linear-gradient(90deg, rgba(37, 99, 235, .07) 1px, transparent 1px) 0 0 / 40px 40px, var(--c-f1f5f9);
   --t-app-bg: transparent;
   --t-font-body: Poppins, system-ui, sans-serif;
@@ -97,6 +106,9 @@
 }
 
 [data-theme="soft"] {
+  --t-btn-secondary-shadow: 4px 4px 8px rgba(15, 23, 42, .10), -4px -4px 8px rgba(255, 255, 255, .95);
+  --t-menu-radius: 18px;
+  --t-menu-shadow: 10px 10px 22px rgba(15, 23, 42, .14), -6px -6px 14px rgba(255, 255, 255, .9);
   --t-body-bg: var(--c-f1f5f9);
   --t-app-bg: transparent;
   --t-font-body: Poppins, system-ui, sans-serif;
@@ -127,6 +139,9 @@
 }
 
 [data-theme="retro"] {
+  --t-btn-secondary-shadow: 0 3px 0 rgba(37, 99, 235, .25);
+  --t-menu-radius: 20px;
+  --t-menu-shadow: 0 8px 0 rgba(37, 99, 235, .2);
   --t-body-bg: radial-gradient(900px 600px at 0% 0%, rgba(37, 99, 235, .18), transparent 60%), radial-gradient(900px 600px at 100% 100%, rgba(236, 72, 153, .16), transparent 60%), var(--c-f7f9fc);
   --t-app-bg: transparent;
   --t-font-body: Poppins, system-ui, sans-serif;
@@ -157,6 +172,9 @@
 }
 
 [data-theme="editorial"] {
+  --t-btn-secondary-shadow: none;
+  --t-menu-radius: 0;
+  --t-menu-shadow: 0 10px 24px rgba(23, 32, 51, .12);
   --t-body-bg: #fbf9f4;
   --t-app-bg: transparent;
   --t-font-body: Poppins, system-ui, sans-serif;
@@ -187,6 +205,9 @@
 }
 
 [data-theme="minimal"] {
+  --t-btn-secondary-shadow: none;
+  --t-menu-radius: 8px;
+  --t-menu-shadow: 0 8px 20px rgba(15, 23, 42, .10);
   --t-body-bg: #ffffff;
   --t-app-bg: transparent;
   --t-font-body: Poppins, system-ui, sans-serif;
@@ -217,6 +238,9 @@
 }
 
 [data-theme="paper"] {
+  --t-btn-secondary-shadow: 1px 2px 0 rgba(23, 32, 51, .18);
+  --t-menu-radius: 4px;
+  --t-menu-shadow: 3px 4px 0 rgba(23, 32, 51, .14);
   --t-body-bg: repeating-linear-gradient(to bottom, transparent 0 31px, rgba(37, 99, 235, .14) 31px 32px), #fdfbf5;
   --t-app-bg: transparent;
   --t-font-body: Poppins, system-ui, sans-serif;
@@ -234,7 +258,7 @@
   --t-hero-radius: 4px;
   --t-header-bg: var(--c-172033);
   --t-header-shadow: 0 3px 0 rgba(37, 99, 235, .35);
-  --t-btn-bg: var(--c-2563eb);
+  --t-btn-bg: var(--c-1e3a8a);
   --t-btn-fg: #fff;
   --t-btn-border: 1px dashed rgba(255, 255, 255, .5);
   --t-btn-radius: 4px;
@@ -247,6 +271,9 @@
 }
 
 [data-theme="aurora"] {
+  --t-btn-secondary-shadow: 0 6px 14px rgba(15, 23, 42, .10);
+  --t-menu-radius: 16px;
+  --t-menu-shadow: 0 18px 40px rgba(15, 23, 42, .18);
   --t-body-bg: linear-gradient(120deg, var(--c-dbeafe), #ede9fe, #d1fae5, var(--c-dbeafe));
   --t-app-bg: transparent;
   --t-font-body: Poppins, system-ui, sans-serif;
@@ -348,12 +375,10 @@
   -webkit-backdrop-filter: var(--t-surface-blur);
 }
 
+/* Tombol utama: warna tema. Hover hanya menyalakan kecerahan agar teks tetap terlihat. */
 [data-theme]:not([data-theme="default"]) .primary-button,
 [data-theme]:not([data-theme="default"]) .apply-button,
-[data-theme]:not([data-theme="default"]) .detail-button,
-[data-theme]:not([data-theme="default"]) .admin-small-button,
 [data-theme]:not([data-theme="default"]) .application-review-button,
-[data-theme]:not([data-theme="default"]) .application-card-button,
 [data-theme]:not([data-theme="default"]) .theme-preview-btn {
   background: var(--t-btn-bg);
   color: var(--t-btn-fg);
@@ -363,14 +388,43 @@
   text-transform: var(--t-btn-transform);
   letter-spacing: var(--t-btn-tracking);
   font-weight: var(--t-btn-weight);
-  transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+  transition: transform .18s ease, box-shadow .18s ease, filter .18s ease;
 }
 
 [data-theme]:not([data-theme="default"]) .primary-button:hover:not(:disabled),
 [data-theme]:not([data-theme="default"]) .apply-button:hover:not(:disabled),
-[data-theme]:not([data-theme="default"]) .detail-button:hover:not(:disabled),
-[data-theme]:not([data-theme="default"]) .admin-small-button:hover:not(:disabled) {
+[data-theme]:not([data-theme="default"]) .application-review-button:hover:not(:disabled) {
+  background: var(--t-btn-bg);
+  color: var(--t-btn-fg);
+  border-color: transparent;
+  filter: brightness(1.08);
   transform: translateY(-1px);
+}
+
+/* Tombol sekunder: hanya bentuk dan bayangan; warna mengikuti hover asli App.css agar teks tetap terbaca. */
+[data-theme]:not([data-theme="default"]) .detail-button,
+[data-theme]:not([data-theme="default"]) .admin-small-button,
+[data-theme]:not([data-theme="default"]) .application-card-button {
+  border-radius: var(--t-btn-radius);
+  box-shadow: var(--t-btn-secondary-shadow);
+  letter-spacing: var(--t-btn-tracking);
+  text-transform: var(--t-btn-transform);
+  transition: transform .18s ease, box-shadow .18s ease, background .18s ease, color .18s ease;
+}
+
+/* Menu dropdown: selalu solid agar teks tidak tembus latar. */
+[data-theme]:not([data-theme="default"]) .searchable-select-menu,
+[data-theme]:not([data-theme="default"]) .account-settings-dropdown,
+[data-theme]:not([data-theme="default"]) .applicant-notification-menu,
+[data-theme]:not([data-theme="default"]) .application-download-menu,
+[data-theme]:not([data-theme="default"]) .date-popover {
+  background: var(--c-ffffff);
+  border: 1px solid var(--c-dfe7f1);
+  border-radius: var(--t-menu-radius);
+  box-shadow: var(--t-menu-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: var(--c-172033);
 }
 
 [data-theme]:not([data-theme="default"]) input:not([type="checkbox"]):not([type="radio"]),
