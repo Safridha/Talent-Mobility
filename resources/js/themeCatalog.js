@@ -1,12 +1,75 @@
 /* Dibuat oleh scripts/gen-themes.mjs. Jangan edit manual. */
 export const DEFAULT_THEME_ID = 'default'
+export const DEFAULT_PALETTE_ID = 'biru'
 
 export const THEMES = [
   {
     "id": "default",
     "name": "Basic",
-    "genre": "Klasik · Navy & biru",
-    "description": "Tampilan dasar aplikasi, dipakai sebagai tema default.",
+    "genre": "Klasik · Bersih",
+    "description": "Tampilan dasar aplikasi, dipakai sebagai tema default."
+  },
+  {
+    "id": "glass",
+    "name": "Glass",
+    "genre": "Glassmorphism · Kaca buram",
+    "description": "Permukaan kaca transparan dengan blur dan latar gradasi lembut."
+  },
+  {
+    "id": "neo",
+    "name": "Neo Brutal",
+    "genre": "Neo-brutalism · Tegas",
+    "description": "Border tebal, bayangan keras, sudut tajam, dan warna mencolok."
+  },
+  {
+    "id": "futur",
+    "name": "Futuristik",
+    "genre": "Sci-fi · Neon",
+    "description": "Garis neon bercahaya, sudut tajam, dan huruf kapital berjarak lebar."
+  },
+  {
+    "id": "soft",
+    "name": "Soft UI",
+    "genre": "Neumorphism · Lembut",
+    "description": "Bayangan timbul lembut dengan permukaan menyatu dengan latar."
+  },
+  {
+    "id": "retro",
+    "name": "Retro Y2K",
+    "genre": "Retro · Playful",
+    "description": "Sudut membulat, tombol gradasi, dan kesan era 2000-an yang ceria."
+  },
+  {
+    "id": "editorial",
+    "name": "Editorial",
+    "genre": "Majalah · Serif",
+    "description": "Judul serif, garis tipis, dan tata letak berkesan cetak."
+  },
+  {
+    "id": "minimal",
+    "name": "Minimalis",
+    "genre": "Minimalis · Datar",
+    "description": "Tanpa bayangan, garis halus, dan ruang kosong yang lapang."
+  },
+  {
+    "id": "paper",
+    "name": "Kertas",
+    "genre": "Buku catatan · Hangat",
+    "description": "Latar kertas bergaris, border putus-putus, dan nuansa buku catatan."
+  },
+  {
+    "id": "aurora",
+    "name": "Aurora",
+    "genre": "Gradasi hidup · Animasi",
+    "description": "Latar gradasi yang bergerak pelan dengan kartu putih lembut."
+  }
+]
+
+export const PALETTES = [
+  {
+    "id": "biru",
+    "name": "Biru Navy",
+    "description": "Warna asli aplikasi: navy dan biru.",
     "swatches": [
       "#f7f9fc",
       "#1e3a8a",
@@ -15,46 +78,9 @@ export const THEMES = [
     ]
   },
   {
-    "id": "ocean",
-    "name": "Samudra",
-    "genre": "Laut · Biru kehijauan",
-    "description": "Biru laut yang tenang dengan sentuhan cyan.",
-    "swatches": [
-      "#f7fbfc",
-      "#167192",
-      "#16bdfa",
-      "#152d35"
-    ]
-  },
-  {
-    "id": "hutan",
-    "name": "Hutan",
-    "genre": "Alam · Hijau",
-    "description": "Nuansa hijau hutan yang sejuk dan menenangkan.",
-    "swatches": [
-      "#f7fcfa",
-      "#218754",
-      "#2ae688",
-      "#183225"
-    ]
-  },
-  {
-    "id": "senja",
-    "name": "Senja",
-    "genre": "Hangat · Oranye",
-    "description": "Warna senja yang hangat dan bersemangat.",
-    "swatches": [
-      "#fcf8f7",
-      "#8d3d1b",
-      "#f05e20",
-      "#341f16"
-    ]
-  },
-  {
-    "id": "lavender",
-    "name": "Lavender",
-    "genre": "Lembut · Ungu",
-    "description": "Ungu pastel yang lembut untuk tampilan santai.",
+    "id": "ungu",
+    "name": "Ungu Lavender",
+    "description": "Ungu lembut dengan permukaan keabu-abuan kebiruan.",
     "swatches": [
       "#f9f7fc",
       "#462187",
@@ -63,75 +89,14 @@ export const THEMES = [
     ]
   },
   {
-    "id": "mawar",
-    "name": "Mawar",
-    "genre": "Feminin · Merah muda",
-    "description": "Merah muda mawar dengan kesan ramah.",
+    "id": "hijau",
+    "name": "Hijau Zamrud",
+    "description": "Hijau zamrud yang segar dengan permukaan hijau muda.",
     "swatches": [
-      "#fcf7f9",
-      "#87214b",
-      "#e62a78",
-      "#321823"
-    ]
-  },
-  {
-    "id": "mint",
-    "name": "Mint",
-    "genre": "Segar · Teal",
-    "description": "Teal mint yang segar dan modern.",
-    "swatches": [
-      "#f7fcfb",
-      "#238578",
-      "#2fe1c9",
-      "#18322e"
-    ]
-  },
-  {
-    "id": "sahara",
-    "name": "Sahara",
-    "genre": "Earthy · Cokelat",
-    "description": "Nuansa pasir dan tanah yang hangat dan tenang.",
-    "swatches": [
-      "#fbfaf8",
-      "#725436",
-      "#be8852",
-      "#2d251d"
-    ]
-  },
-  {
-    "id": "neon",
-    "name": "Neon",
-    "genre": "Futuristik · Magenta",
-    "description": "Magenta neon yang tegas dan energik.",
-    "swatches": [
-      "#fcf6fe",
-      "#9200a8",
-      "#df11ff",
-      "#350f3b"
-    ]
-  },
-  {
-    "id": "emas",
-    "name": "Emas",
-    "genre": "Elegan · Kuning keemasan",
-    "description": "Aksen emas yang elegan untuk tampilan formal.",
-    "swatches": [
-      "#fcfaf7",
-      "#856723",
-      "#e1ac2f",
-      "#322a18"
-    ]
-  },
-  {
-    "id": "monokrom",
-    "name": "Monokrom",
-    "genre": "Minimalis · Abu-abu",
-    "description": "Hitam, putih, dan abu-abu tanpa warna.",
-    "swatches": [
-      "#fafafa",
-      "#545454",
-      "#888888",
-      "#252525"
+      "#f7fcfa",
+      "#218762",
+      "#2ae6a1",
+      "#183229"
     ]
   }
 ]

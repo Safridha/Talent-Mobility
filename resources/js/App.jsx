@@ -15,6 +15,7 @@ import { ADMIN_ROUTES, APPLICANT_ROUTES, GUEST_ROUTES } from './routes'
 import { goTo, usePathname } from './usePathRoute'
 import '../css/App.css'
 import '../css/themes.css'
+import '../css/theme-styles.css'
 
 const APPLICANT_SESSION_KEY = 'talent-mobility:applicant-session'
 const ADMIN_SESSION_KEY = 'talent-mobility:admin-session'
@@ -46,9 +47,10 @@ export default function App() {
     refetchInterval: 60_000,
   })
   const activeTheme = themeQuery.data?.theme
+  const activePalette = themeQuery.data?.palette
   useEffect(() => {
-    if (activeTheme) applyTheme(activeTheme, { animate: true })
-  }, [activeTheme])
+    if (activeTheme) applyTheme(activeTheme, { palette: activePalette, animate: true })
+  }, [activeTheme, activePalette])
   const [session, setSession] = useState(() => readStoredSession(APPLICANT_SESSION_KEY))
   const [adminSession, setAdminSession] = useState(() => readStoredSession(ADMIN_SESSION_KEY))
   const [sessionNotice, setSessionNotice] = useState('')

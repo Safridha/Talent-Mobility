@@ -1,0 +1,407 @@
+/*
+ * Gaya desain setiap tema. Warna berasal dari palet (themes.css, variabel --c-*).
+ * Tema "default" (Basic) tidak memakai aturan dasar di bawah, jadi tampilannya tetap seperti App.css.
+ * Setiap tema mendefinisikan token --t-* yang dipakai aturan dasar.
+ */
+
+/* ---------- Token per tema ---------- */
+
+[data-theme="glass"] {
+  --t-body-bg: radial-gradient(1200px 800px at 0% 0%, var(--c-dbeafe) 0%, transparent 60%), radial-gradient(1000px 700px at 100% 0%, var(--c-d1fae5) 0%, transparent 55%), linear-gradient(160deg, var(--c-f1f5f9), var(--c-eff6ff));
+  --t-app-bg: transparent;
+  --t-font-body: Poppins, system-ui, sans-serif;
+  --t-font-head: Poppins, system-ui, sans-serif;
+  --t-head-transform: none;
+  --t-head-tracking: -0.01em;
+  --t-surface: rgba(255, 255, 255, .55);
+  --t-surface-border: 1px solid rgba(255, 255, 255, .75);
+  --t-surface-radius: 20px;
+  --t-surface-shadow: 0 10px 30px rgba(15, 23, 42, .10);
+  --t-surface-blur: blur(16px) saturate(160%);
+  --t-hero-bg: linear-gradient(135deg, rgba(15, 23, 42, .72), rgba(30, 58, 138, .6));
+  --t-hero-border: 1px solid rgba(255, 255, 255, .2);
+  --t-hero-shadow: 0 20px 40px rgba(15, 23, 42, .2);
+  --t-hero-radius: 24px;
+  --t-header-bg: rgba(15, 23, 42, .55);
+  --t-header-shadow: 0 8px 32px rgba(15, 23, 42, .18);
+  --t-btn-bg: linear-gradient(135deg, var(--c-2563eb), var(--c-1e3a8a));
+  --t-btn-fg: #fff;
+  --t-btn-border: 1px solid rgba(255, 255, 255, .4);
+  --t-btn-radius: 999px;
+  --t-btn-shadow: 0 8px 20px rgba(37, 99, 235, .25);
+  --t-btn-transform: none;
+  --t-btn-tracking: normal;
+  --t-btn-weight: 600;
+  --t-input-border: 1px solid rgba(255, 255, 255, .8);
+  --t-input-radius: 12px;
+}
+
+[data-theme="neo"] {
+  --t-body-bg: radial-gradient(rgba(23, 32, 51, .14) 1px, transparent 1.4px) 0 0 / 18px 18px, #fff8e7;
+  --t-app-bg: transparent;
+  --t-font-body: Poppins, system-ui, sans-serif;
+  --t-font-head: Poppins, system-ui, sans-serif;
+  --t-head-transform: uppercase;
+  --t-head-tracking: .02em;
+  --t-surface: var(--c-ffffff);
+  --t-surface-border: 3px solid var(--c-172033);
+  --t-surface-radius: 8px;
+  --t-surface-shadow: 6px 6px 0 var(--c-172033);
+  --t-surface-blur: none;
+  --t-hero-bg: var(--c-172033);
+  --t-hero-border: 3px solid var(--c-172033);
+  --t-hero-shadow: 8px 8px 0 var(--c-2563eb);
+  --t-hero-radius: 8px;
+  --t-header-bg: var(--c-1e3a8a);
+  --t-header-shadow: 0 5px 0 var(--c-172033);
+  --t-btn-bg: var(--c-2563eb);
+  --t-btn-fg: #fff;
+  --t-btn-border: 3px solid var(--c-172033);
+  --t-btn-radius: 6px;
+  --t-btn-shadow: 4px 4px 0 var(--c-172033);
+  --t-btn-transform: uppercase;
+  --t-btn-tracking: .04em;
+  --t-btn-weight: 800;
+  --t-input-border: 2px solid var(--c-172033);
+  --t-input-radius: 6px;
+}
+
+[data-theme="futur"] {
+  --t-body-bg: linear-gradient(rgba(37, 99, 235, .07) 1px, transparent 1px) 0 0 / 40px 40px, linear-gradient(90deg, rgba(37, 99, 235, .07) 1px, transparent 1px) 0 0 / 40px 40px, var(--c-f1f5f9);
+  --t-app-bg: transparent;
+  --t-font-body: Poppins, system-ui, sans-serif;
+  --t-font-head: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --t-head-transform: uppercase;
+  --t-head-tracking: .08em;
+  --t-surface: var(--c-ffffff);
+  --t-surface-border: 1px solid rgba(37, 99, 235, .35);
+  --t-surface-radius: 4px;
+  --t-surface-shadow: 0 0 0 1px rgba(37, 99, 235, .06), 0 0 24px rgba(37, 99, 235, .14);
+  --t-surface-blur: none;
+  --t-hero-bg: linear-gradient(120deg, #0b1220, var(--c-1e3a8a));
+  --t-hero-border: 1px solid rgba(96, 165, 250, .45);
+  --t-hero-shadow: 0 0 28px rgba(37, 99, 235, .35);
+  --t-hero-radius: 4px;
+  --t-header-bg: #0b1220;
+  --t-header-shadow: 0 1px 0 rgba(96, 165, 250, .6), 0 4px 20px rgba(37, 99, 235, .35);
+  --t-btn-bg: linear-gradient(90deg, var(--c-1e3a8a), var(--c-2563eb));
+  --t-btn-fg: #fff;
+  --t-btn-border: 1px solid rgba(96, 165, 250, .6);
+  --t-btn-radius: 2px;
+  --t-btn-shadow: 0 0 16px rgba(37, 99, 235, .45);
+  --t-btn-transform: uppercase;
+  --t-btn-tracking: .08em;
+  --t-btn-weight: 700;
+  --t-input-border: 1px solid rgba(37, 99, 235, .35);
+  --t-input-radius: 2px;
+}
+
+[data-theme="soft"] {
+  --t-body-bg: var(--c-f1f5f9);
+  --t-app-bg: transparent;
+  --t-font-body: Poppins, system-ui, sans-serif;
+  --t-font-head: Poppins, system-ui, sans-serif;
+  --t-head-transform: none;
+  --t-head-tracking: -0.01em;
+  --t-surface: var(--c-f1f5f9);
+  --t-surface-border: none;
+  --t-surface-radius: 24px;
+  --t-surface-shadow: 8px 8px 16px rgba(15, 23, 42, .10), -8px -8px 16px rgba(255, 255, 255, .95);
+  --t-surface-blur: none;
+  --t-hero-bg: var(--c-1e293b);
+  --t-hero-border: none;
+  --t-hero-shadow: 10px 10px 20px rgba(15, 23, 42, .18), -6px -6px 14px rgba(255, 255, 255, .7);
+  --t-hero-radius: 28px;
+  --t-header-bg: var(--c-1e293b);
+  --t-header-shadow: 0 8px 18px rgba(15, 23, 42, .18);
+  --t-btn-bg: var(--c-f1f5f9);
+  --t-btn-fg: var(--c-1e3a8a);
+  --t-btn-border: none;
+  --t-btn-radius: 16px;
+  --t-btn-shadow: 5px 5px 10px rgba(15, 23, 42, .12), -5px -5px 10px rgba(255, 255, 255, .95);
+  --t-btn-transform: none;
+  --t-btn-tracking: normal;
+  --t-btn-weight: 700;
+  --t-input-border: 1px solid rgba(15, 23, 42, .06);
+  --t-input-radius: 14px;
+}
+
+[data-theme="retro"] {
+  --t-body-bg: radial-gradient(900px 600px at 0% 0%, rgba(37, 99, 235, .18), transparent 60%), radial-gradient(900px 600px at 100% 100%, rgba(236, 72, 153, .16), transparent 60%), var(--c-f7f9fc);
+  --t-app-bg: transparent;
+  --t-font-body: Poppins, system-ui, sans-serif;
+  --t-font-head: Poppins, system-ui, sans-serif;
+  --t-head-transform: none;
+  --t-head-tracking: -0.02em;
+  --t-surface: var(--c-ffffff);
+  --t-surface-border: 2px solid rgba(37, 99, 235, .25);
+  --t-surface-radius: 28px;
+  --t-surface-shadow: 0 8px 0 rgba(37, 99, 235, .18);
+  --t-surface-blur: none;
+  --t-hero-bg: linear-gradient(135deg, var(--c-1e3a8a), #7c3aed);
+  --t-hero-border: 3px solid #fff;
+  --t-hero-shadow: 0 10px 0 rgba(30, 58, 138, .35);
+  --t-hero-radius: 32px;
+  --t-header-bg: linear-gradient(90deg, var(--c-1e3a8a), #7c3aed);
+  --t-header-shadow: 0 6px 0 rgba(236, 72, 153, .5);
+  --t-btn-bg: linear-gradient(135deg, var(--c-2563eb), #ec4899);
+  --t-btn-fg: #fff;
+  --t-btn-border: 2px solid #fff;
+  --t-btn-radius: 999px;
+  --t-btn-shadow: 0 5px 0 rgba(30, 58, 138, .35);
+  --t-btn-transform: none;
+  --t-btn-tracking: normal;
+  --t-btn-weight: 800;
+  --t-input-border: 2px solid rgba(37, 99, 235, .25);
+  --t-input-radius: 14px;
+}
+
+[data-theme="editorial"] {
+  --t-body-bg: #fbf9f4;
+  --t-app-bg: transparent;
+  --t-font-body: Poppins, system-ui, sans-serif;
+  --t-font-head: Georgia, "Times New Roman", serif;
+  --t-head-transform: none;
+  --t-head-tracking: -0.01em;
+  --t-surface: var(--c-ffffff);
+  --t-surface-border: 1px solid var(--c-dfe7f1);
+  --t-surface-radius: 0;
+  --t-surface-shadow: none;
+  --t-surface-blur: none;
+  --t-hero-bg: var(--c-172033);
+  --t-hero-border: none;
+  --t-hero-shadow: inset 0 -3px 0 var(--c-2563eb);
+  --t-hero-radius: 0;
+  --t-header-bg: var(--c-0f172a);
+  --t-header-shadow: inset 0 -3px 0 var(--c-2563eb);
+  --t-btn-bg: var(--c-172033);
+  --t-btn-fg: #fff;
+  --t-btn-border: none;
+  --t-btn-radius: 0;
+  --t-btn-shadow: none;
+  --t-btn-transform: uppercase;
+  --t-btn-tracking: .1em;
+  --t-btn-weight: 600;
+  --t-input-border: 1px solid var(--c-cbd5e1);
+  --t-input-radius: 0;
+}
+
+[data-theme="minimal"] {
+  --t-body-bg: #ffffff;
+  --t-app-bg: transparent;
+  --t-font-body: Poppins, system-ui, sans-serif;
+  --t-font-head: Poppins, system-ui, sans-serif;
+  --t-head-transform: none;
+  --t-head-tracking: -0.02em;
+  --t-surface: var(--c-ffffff);
+  --t-surface-border: 1px solid var(--c-e2e8f0);
+  --t-surface-radius: 8px;
+  --t-surface-shadow: none;
+  --t-surface-blur: none;
+  --t-hero-bg: var(--c-172033);
+  --t-hero-border: none;
+  --t-hero-shadow: none;
+  --t-hero-radius: 8px;
+  --t-header-bg: var(--c-172033);
+  --t-header-shadow: 0 1px 0 rgba(15, 23, 42, .12);
+  --t-btn-bg: var(--c-172033);
+  --t-btn-fg: #fff;
+  --t-btn-border: none;
+  --t-btn-radius: 6px;
+  --t-btn-shadow: none;
+  --t-btn-transform: none;
+  --t-btn-tracking: normal;
+  --t-btn-weight: 600;
+  --t-input-border: 1px solid var(--c-cbd5e1);
+  --t-input-radius: 6px;
+}
+
+[data-theme="paper"] {
+  --t-body-bg: repeating-linear-gradient(to bottom, transparent 0 31px, rgba(37, 99, 235, .14) 31px 32px), #fdfbf5;
+  --t-app-bg: transparent;
+  --t-font-body: Poppins, system-ui, sans-serif;
+  --t-font-head: "Trebuchet MS", "Segoe UI", sans-serif;
+  --t-head-transform: none;
+  --t-head-tracking: 0;
+  --t-surface: #fffdf7;
+  --t-surface-border: 1px dashed rgba(23, 32, 51, .28);
+  --t-surface-radius: 4px;
+  --t-surface-shadow: 3px 4px 0 rgba(23, 32, 51, .07);
+  --t-surface-blur: none;
+  --t-hero-bg: var(--c-172033);
+  --t-hero-border: 1px dashed rgba(253, 251, 245, .35);
+  --t-hero-shadow: 4px 5px 0 rgba(23, 32, 51, .15);
+  --t-hero-radius: 4px;
+  --t-header-bg: var(--c-172033);
+  --t-header-shadow: 0 3px 0 rgba(37, 99, 235, .35);
+  --t-btn-bg: var(--c-2563eb);
+  --t-btn-fg: #fff;
+  --t-btn-border: 1px dashed rgba(255, 255, 255, .5);
+  --t-btn-radius: 4px;
+  --t-btn-shadow: 2px 3px 0 rgba(23, 32, 51, .25);
+  --t-btn-transform: none;
+  --t-btn-tracking: normal;
+  --t-btn-weight: 600;
+  --t-input-border: 1px dashed rgba(23, 32, 51, .35);
+  --t-input-radius: 3px;
+}
+
+[data-theme="aurora"] {
+  --t-body-bg: linear-gradient(120deg, var(--c-dbeafe), #ede9fe, #d1fae5, var(--c-dbeafe));
+  --t-app-bg: transparent;
+  --t-font-body: Poppins, system-ui, sans-serif;
+  --t-font-head: Poppins, system-ui, sans-serif;
+  --t-head-transform: none;
+  --t-head-tracking: -0.01em;
+  --t-surface: rgba(255, 255, 255, .82);
+  --t-surface-border: 1px solid rgba(255, 255, 255, .9);
+  --t-surface-radius: 22px;
+  --t-surface-shadow: 0 18px 40px rgba(15, 23, 42, .10);
+  --t-surface-blur: blur(10px);
+  --t-hero-bg: linear-gradient(120deg, #0f172a, #312e81, #0e7490);
+  --t-hero-border: 1px solid rgba(255, 255, 255, .2);
+  --t-hero-shadow: 0 20px 40px rgba(49, 46, 129, .35);
+  --t-hero-radius: 24px;
+  --t-header-bg: rgba(15, 23, 42, .72);
+  --t-header-shadow: 0 8px 24px rgba(15, 23, 42, .18);
+  --t-btn-bg: linear-gradient(90deg, var(--c-2563eb), #7c3aed);
+  --t-btn-fg: #fff;
+  --t-btn-border: none;
+  --t-btn-radius: 14px;
+  --t-btn-shadow: 0 10px 22px rgba(124, 58, 237, .28);
+  --t-btn-transform: none;
+  --t-btn-tracking: normal;
+  --t-btn-weight: 700;
+  --t-input-border: 1px solid rgba(15, 23, 42, .12);
+  --t-input-radius: 12px;
+}
+
+/* ---------- Aturan dasar (semua tema kecuali Basic) ---------- */
+
+[data-theme]:not([data-theme="default"]) body {
+  background: var(--t-body-bg);
+  font-family: var(--t-font-body);
+}
+
+[data-theme]:not([data-theme="default"]) .app-shell {
+  background: var(--t-app-bg);
+}
+
+[data-theme]:not([data-theme="default"]) h1,
+[data-theme]:not([data-theme="default"]) h2,
+[data-theme]:not([data-theme="default"]) h3 {
+  font-family: var(--t-font-head);
+  text-transform: var(--t-head-transform);
+  letter-spacing: var(--t-head-tracking);
+}
+
+/* Permukaan kartu, panel, dan modal */
+[data-theme]:not([data-theme="default"]) .job-card,
+[data-theme]:not([data-theme="default"]) .application-card,
+[data-theme]:not([data-theme="default"]) .batch-card,
+[data-theme]:not([data-theme="default"]) .batch-table-card,
+[data-theme]:not([data-theme="default"]) .batch-units-card,
+[data-theme]:not([data-theme="default"]) .admin-summary-card,
+[data-theme]:not([data-theme="default"]) .direct-application-card,
+[data-theme]:not([data-theme="default"]) .not-found-card,
+[data-theme]:not([data-theme="default"]) .first-login-card,
+[data-theme]:not([data-theme="default"]) .session-transition-card,
+[data-theme]:not([data-theme="default"]) .filter-panel,
+[data-theme]:not([data-theme="default"]) .admin-table-panel,
+[data-theme]:not([data-theme="default"]) .organization-table,
+[data-theme]:not([data-theme="default"]) .applicant-notification-panel,
+[data-theme]:not([data-theme="default"]) .detail-modal,
+[data-theme]:not([data-theme="default"]) .confirm-dialog,
+[data-theme]:not([data-theme="default"]) .auth-dialog,
+[data-theme]:not([data-theme="default"]) .application-review-modal,
+[data-theme]:not([data-theme="default"]) .application-form-modal,
+[data-theme]:not([data-theme="default"]) .application-progress-modal,
+[data-theme]:not([data-theme="default"]) .admin-compact-editor-modal,
+[data-theme]:not([data-theme="default"]) .direct-target-detail-modal,
+[data-theme]:not([data-theme="default"]) .pdf-preview-dialog,
+[data-theme]:not([data-theme="default"]) .theme-preview-surface {
+  background: var(--t-surface);
+  border: var(--t-surface-border);
+  border-radius: var(--t-surface-radius);
+  box-shadow: var(--t-surface-shadow);
+  backdrop-filter: var(--t-surface-blur);
+  -webkit-backdrop-filter: var(--t-surface-blur);
+}
+
+/* Pratinjau tema di menu admin */
+[data-theme]:not([data-theme="default"]).theme-preview {
+  background: var(--t-body-bg);
+}
+
+/* Hero, header, dan tombol */
+[data-theme]:not([data-theme="default"]) .hero-panel {
+  background: var(--t-hero-bg);
+  border: var(--t-hero-border);
+  border-radius: var(--t-hero-radius);
+  box-shadow: var(--t-hero-shadow);
+}
+
+[data-theme]:not([data-theme="default"]) .site-header {
+  background: var(--t-header-bg);
+  box-shadow: var(--t-header-shadow);
+  backdrop-filter: var(--t-surface-blur);
+  -webkit-backdrop-filter: var(--t-surface-blur);
+}
+
+[data-theme]:not([data-theme="default"]) .primary-button,
+[data-theme]:not([data-theme="default"]) .apply-button,
+[data-theme]:not([data-theme="default"]) .detail-button,
+[data-theme]:not([data-theme="default"]) .admin-small-button,
+[data-theme]:not([data-theme="default"]) .application-review-button,
+[data-theme]:not([data-theme="default"]) .application-card-button,
+[data-theme]:not([data-theme="default"]) .theme-preview-btn {
+  background: var(--t-btn-bg);
+  color: var(--t-btn-fg);
+  border: var(--t-btn-border);
+  border-radius: var(--t-btn-radius);
+  box-shadow: var(--t-btn-shadow);
+  text-transform: var(--t-btn-transform);
+  letter-spacing: var(--t-btn-tracking);
+  font-weight: var(--t-btn-weight);
+  transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+}
+
+[data-theme]:not([data-theme="default"]) .primary-button:hover:not(:disabled),
+[data-theme]:not([data-theme="default"]) .apply-button:hover:not(:disabled),
+[data-theme]:not([data-theme="default"]) .detail-button:hover:not(:disabled),
+[data-theme]:not([data-theme="default"]) .admin-small-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+[data-theme]:not([data-theme="default"]) input:not([type="checkbox"]):not([type="radio"]),
+[data-theme]:not([data-theme="default"]) select,
+[data-theme]:not([data-theme="default"]) textarea {
+  border: var(--t-input-border);
+  border-radius: var(--t-input-radius);
+}
+
+/* Latar Aurora bergerak pelan; dimatikan bila pengguna meminta gerak dikurangi. */
+@keyframes theme-aurora {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+[data-theme="aurora"] body {
+  background-size: 300% 300%;
+  animation: theme-aurora 18s ease infinite;
+}
+
+/* Transisi halus saat tema berganti (kelas ditambahkan sebentar oleh applyTheme). */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: background-color .6s ease, color .6s ease, border-color .6s ease, fill .6s ease, stroke .6s ease, box-shadow .6s ease, border-radius .6s ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="aurora"] body { animation: none; }
+  html.theme-switching,
+  html.theme-switching * { transition: none !important; }
+}

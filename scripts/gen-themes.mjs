@@ -1,12 +1,14 @@
-// Membuat tema tampilan dari resources/css/App.css.
+// Membuat palet warna dan katalog tema dari resources/css/App.css.
 //
-// Langkah 1 (sekali): setiap warna hex di App.css diganti menjadi var(--c-<hex>), sehingga
-//   selector, layout, dan isi halaman tidak berubah. Hanya nilai warnanya yang bisa diganti tema.
-// Langkah 2 (setiap dijalankan): menulis resources/css/themes.css (nilai bawaan + satu blok per tema)
-//   dan resources/js/themeCatalog.js (daftar tema untuk menu admin).
+// Langkah 1 (sekali, sudah dijalankan): setiap warna hex di App.css diganti menjadi var(--c-<hex>),
+//   sehingga selector, layout, dan isi halaman tidak berubah; hanya nilai variabelnya yang bisa diganti.
+// Langkah 2 (setiap dijalankan):
+//   - resources/css/themes.css: nilai warna untuk tiap palet (biru = asli, ungu, hijau).
+//   - resources/js/themeCatalog.js: daftar tema desain dan palet untuk menu admin.
+// Gaya desain tiap tema (bentuk, border, bayangan, font) ditulis tangan di resources/css/theme-styles.css.
 //
 // Jalankan: node scripts/gen-themes.mjs
-// Jangan edit themes.css / themeCatalog.js secara manual: ubah definisi tema di sini lalu jalankan ulang.
+// Jangan edit themes.css / themeCatalog.js secara manual.
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -17,20 +19,25 @@ const appCssPath = resolve(root, 'resources/css/App.css')
 const themesCssPath = resolve(root, 'resources/css/themes.css')
 const catalogPath = resolve(root, 'resources/js/themeCatalog.js')
 
-// Warna hue "biru" (185–275) di-remap ke brandHue; warna netral (saturasi rendah) ke neutralHue;
-// warna semantik (merah, hijau, amber) tidak diubah hue-nya agar status tetap terbaca.
-// Lightness tiap warna dipertahankan, jadi kontras teks terhadap latar tidak berubah.
+// Palet warna. `null` = nilai asli di App.css.
+const PALETTES = [
+  { id: 'biru', name: 'Biru Navy', description: 'Warna asli aplikasi: navy dan biru.', tune: null },
+  { id: 'ungu', name: 'Ungu Lavender', description: 'Ungu lembut dengan permukaan keabu-abuan kebiruan.', tune: { brandHue: 262, brandSatMul: 0.95, neutralHue: 265, neutralSat: 0.14 } },
+  { id: 'hijau', name: 'Hijau Zamrud', description: 'Hijau zamrud yang segar dengan permukaan hijau muda.', tune: { brandHue: 158, brandSatMul: 0.95, neutralHue: 160, neutralSat: 0.1 } },
+]
+
+// Tema desain. Gaya visualnya ada di theme-styles.css (selector [data-theme="<id>"]).
 const THEMES = [
-  { id: 'ocean', name: 'Samudra', genre: 'Laut · Biru kehijauan', description: 'Biru laut yang tenang dengan sentuhan cyan.', brandHue: 196, brandSatMul: 1.15, neutralHue: 200, neutralSat: 0.14 },
-  { id: 'hutan', name: 'Hutan', genre: 'Alam · Hijau', description: 'Nuansa hijau hutan yang sejuk dan menenangkan.', brandHue: 150, brandSatMul: 0.95, neutralHue: 150, neutralSat: 0.1 },
-  { id: 'senja', name: 'Senja', genre: 'Hangat · Oranye', description: 'Warna senja yang hangat dan bersemangat.', brandHue: 18, brandSatMul: 1.05, neutralHue: 22, neutralSat: 0.16 },
-  { id: 'lavender', name: 'Lavender', genre: 'Lembut · Ungu', description: 'Ungu pastel yang lembut untuk tampilan santai.', brandHue: 262, brandSatMul: 0.95, neutralHue: 265, neutralSat: 0.14 },
-  { id: 'mawar', name: 'Mawar', genre: 'Feminin · Merah muda', description: 'Merah muda mawar dengan kesan ramah.', brandHue: 335, brandSatMul: 0.95, neutralHue: 330, neutralSat: 0.12 },
-  { id: 'mint', name: 'Mint', genre: 'Segar · Teal', description: 'Teal mint yang segar dan modern.', brandHue: 172, brandSatMul: 0.9, neutralHue: 175, neutralSat: 0.1 },
-  { id: 'sahara', name: 'Sahara', genre: 'Earthy · Cokelat', description: 'Nuansa pasir dan tanah yang hangat dan tenang.', brandHue: 30, brandSatMul: 0.55, neutralHue: 35, neutralSat: 0.2 },
-  { id: 'neon', name: 'Neon', genre: 'Futuristik · Magenta', description: 'Magenta neon yang tegas dan energik.', brandHue: 292, brandSatMul: 1.6, neutralHue: 280, neutralSat: 0.22 },
-  { id: 'emas', name: 'Emas', genre: 'Elegan · Kuning keemasan', description: 'Aksen emas yang elegan untuk tampilan formal.', brandHue: 42, brandSatMul: 0.9, neutralHue: 45, neutralSat: 0.14 },
-  { id: 'monokrom', name: 'Monokrom', genre: 'Minimalis · Abu-abu', description: 'Hitam, putih, dan abu-abu tanpa warna.', brandHue: 0, brandSatMul: 0, neutralHue: 0, neutralSat: 0 },
+  { id: 'default', name: 'Basic', genre: 'Klasik · Bersih', description: 'Tampilan dasar aplikasi, dipakai sebagai tema default.' },
+  { id: 'glass', name: 'Glass', genre: 'Glassmorphism · Kaca buram', description: 'Permukaan kaca transparan dengan blur dan latar gradasi lembut.' },
+  { id: 'neo', name: 'Neo Brutal', genre: 'Neo-brutalism · Tegas', description: 'Border tebal, bayangan keras, sudut tajam, dan warna mencolok.' },
+  { id: 'futur', name: 'Futuristik', genre: 'Sci-fi · Neon', description: 'Garis neon bercahaya, sudut tajam, dan huruf kapital berjarak lebar.' },
+  { id: 'soft', name: 'Soft UI', genre: 'Neumorphism · Lembut', description: 'Bayangan timbul lembut dengan permukaan menyatu dengan latar.' },
+  { id: 'retro', name: 'Retro Y2K', genre: 'Retro · Playful', description: 'Sudut membulat, tombol gradasi, dan kesan era 2000-an yang ceria.' },
+  { id: 'editorial', name: 'Editorial', genre: 'Majalah · Serif', description: 'Judul serif, garis tipis, dan tata letak berkesan cetak.' },
+  { id: 'minimal', name: 'Minimalis', genre: 'Minimalis · Datar', description: 'Tanpa bayangan, garis halus, dan ruang kosong yang lapang.' },
+  { id: 'paper', name: 'Kertas', genre: 'Buku catatan · Hangat', description: 'Latar kertas bergaris, border putus-putus, dan nuansa buku catatan.' },
+  { id: 'aurora', name: 'Aurora', genre: 'Gradasi hidup · Animasi', description: 'Latar gradasi yang bergerak pelan dengan kartu putih lembut.' },
 ]
 
 const DEFAULT_SWATCH_HEXES = ['f7f9fc', '1e3a8a', '2563eb', '172033']
@@ -74,11 +81,13 @@ function hslToHex(h, s, l) {
   return [r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('')
 }
 
-function transform(hex, theme) {
-  if (!theme) return hex
+// Warna biru (hue 185–275) dipindah ke brandHue; warna netral (saturasi rendah) ke neutralHue.
+// Warna semantik (merah, hijau, amber) tidak diubah agar status tetap terbaca. Lightness dipertahankan.
+function transform(hex, tune) {
+  if (!tune) return hex
   const { h, s, l } = hexToHsl(hex)
-  if (s < 0.2) return hslToHex(theme.neutralHue, theme.neutralSat, l)
-  if (h >= 185 && h <= 275) return hslToHex(theme.brandHue, Math.min(1, s * theme.brandSatMul), l)
+  if (s < 0.2) return hslToHex(tune.neutralHue, tune.neutralSat, l)
+  if (h >= 185 && h <= 275) return hslToHex(tune.brandHue, Math.min(1, s * tune.brandSatMul), l)
   return hex
 }
 
@@ -90,42 +99,24 @@ if (converted !== appCss) {
   appCss = converted
 }
 
-// Daftar warna yang dipakai App.css (sumber kebenaran untuk setiap variabel tema).
+// Semua variabel warna yang dipakai App.css (sumber kebenaran untuk tiap palet).
 const colorVars = [...new Set([...appCss.matchAll(/--c-([0-9a-f]{6})\b/g)].map((m) => m[1]))].sort()
 
-// Langkah 2: themes.css
+// Langkah 2: themes.css berisi nilai tiap palet. Palet biru = nilai asli dan juga menjadi default :root.
 const header = '/* Dibuat oleh scripts/gen-themes.mjs. Jangan edit manual. */'
 let themesCss = `${header}\n:root {\n${colorVars.map((hex) => `  --c-${hex}: #${hex};`).join('\n')}\n}\n`
-for (const theme of THEMES) {
-  themesCss += `\nhtml[data-theme="${theme.id}"] {\n${colorVars.map((hex) => `  --c-${hex}: #${transform(hex, theme)};`).join('\n')}\n}\n`
+for (const palette of PALETTES) {
+  themesCss += `\n[data-palette="${palette.id}"] {\n${colorVars.map((hex) => `  --c-${hex}: #${transform(hex, palette.tune)};`).join('\n')}\n}\n`
 }
-themesCss += `
-/* Transisi halus saat tema berganti (kelas ditambahkan sebentar oleh applyTheme). */
-html.theme-switching,
-html.theme-switching *,
-html.theme-switching *::before,
-html.theme-switching *::after {
-  transition: background-color .6s ease, color .6s ease, border-color .6s ease, fill .6s ease, stroke .6s ease, box-shadow .6s ease !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  html.theme-switching,
-  html.theme-switching * { transition: none !important; }
-}
-`
 writeFileSync(themesCssPath, themesCss)
 
-// Langkah 3: katalog untuk UI admin (pratinjau memakai empat warna inti tema).
-const catalog = [
-  { id: 'default', name: 'Basic', genre: 'Klasik · Navy & biru', description: 'Tampilan dasar aplikasi, dipakai sebagai tema default.', swatches: DEFAULT_SWATCH_HEXES },
-  ...THEMES.map((theme) => ({
-    id: theme.id,
-    name: theme.name,
-    genre: theme.genre,
-    description: theme.description,
-    swatches: DEFAULT_SWATCH_HEXES.map((hex) => `#${transform(hex, theme)}`),
-  })),
-]
-const catalogJs = `${header}\nexport const DEFAULT_THEME_ID = 'default'\n\nexport const THEMES = ${JSON.stringify(catalog.map((t) => ({ ...t, swatches: t.swatches.map((c) => (c.startsWith('#') ? c : `#${c}`)) })), null, 2)}\n`
+// Langkah 3: katalog untuk UI admin. Pratinjau memakai empat warna inti palet.
+const swatchesFor = (palette) => DEFAULT_SWATCH_HEXES.map((hex) => `#${transform(hex, palette.tune)}`)
+const catalog = {
+  themes: THEMES,
+  palettes: PALETTES.map((palette) => ({ id: palette.id, name: palette.name, description: palette.description, swatches: swatchesFor(palette) })),
+}
+const catalogJs = `${header}\nexport const DEFAULT_THEME_ID = 'default'\nexport const DEFAULT_PALETTE_ID = 'biru'\n\nexport const THEMES = ${JSON.stringify(catalog.themes, null, 2)}\n\nexport const PALETTES = ${JSON.stringify(catalog.palettes, null, 2)}\n`
 writeFileSync(catalogPath, catalogJs)
 
-console.log(`colorVars=${colorVars.length} themes=${THEMES.length}`)
+console.log(`colorVars=${colorVars.length} palettes=${PALETTES.length} themes=${THEMES.length}`)
