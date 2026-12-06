@@ -1961,8 +1961,4 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, var(--c-ffffff));
 }
-.unit-status { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
-.unit-status i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.unit-status.is-open { background: var(--c-d1fae5); color: var(--c-047857); }
-.unit-status.is-closed { background: var(--c-fee2e2); color: var(--c-991b1b); }
 .detail-modal .modal-heading { flex-wrap: wrap; }
