@@ -2042,7 +2042,6 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
 .admin-dashboard-phase-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 11px;
@@ -2061,13 +2060,6 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
   border: 1px solid var(--c-fde68a);
   background: var(--c-fef3c7);
   color: var(--c-92400e);
-}
-
-.admin-dashboard-phase-dot {
-  inline-size: 7px;
-  block-size: 7px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .admin-dashboard-batch-dates {

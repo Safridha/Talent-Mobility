@@ -518,7 +518,6 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
                         </h2>
                         {activeBatch && activePhase && batchPhaseLabels[activePhase] && (
                           <span className={`admin-dashboard-phase-pill is-${activePhase}`}>
-                            <span aria-hidden="true" className="admin-dashboard-phase-dot" />
                             {batchPhaseLabels[activePhase]}
                           </span>
                         )}
