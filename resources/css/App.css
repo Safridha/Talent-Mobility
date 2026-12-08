@@ -1961,3 +1961,25 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
   background: color-mix(in srgb, var(--accent) 12%, var(--c-ffffff));
 }
 .detail-modal .modal-heading { flex-wrap: wrap; }
+
+.admin-dashboard-active-banner {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.admin-dashboard-active-banner .admin-dashboard-batch-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-dashboard-active-banner .admin-dashboard-batch-heading strong {
+  color: #1e3a8a;
+}
+
+.admin-dashboard-batch-dates {
+  font-size: 0.8125rem;
+  color: #1d4ed8;
+}

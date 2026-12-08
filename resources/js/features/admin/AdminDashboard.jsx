@@ -464,9 +464,18 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
         {activeView === 'dashboard' && (
           isLoading ? <section className="admin-loading">Memuat dashboard...</section> : metrics && (
             <section className="admin-dashboard-view">
-              <div className="admin-dashboard-toolbar">
+              <div className="admin-dashboard-toolbar admin-dashboard-active-banner">
                 <div className="admin-dashboard-batch-heading">
-                  <strong>{metrics.selected_batch_name ? `Rekap ${metrics.selected_batch_name}` : 'Rekap Semua Batch'}</strong>
+                  <strong>
+                    {activeBatchQuery.data?.batch
+                      ? `Batch Aktif Saat Ini: ${activeBatchQuery.data.batch.name}`
+                      : (metrics.selected_batch_name ? `Rekap ${metrics.selected_batch_name}` : 'Rekap Semua Batch')}
+                  </strong>
+                  {activeBatchQuery.data?.batch?.start_date && activeBatchQuery.data?.batch?.end_date && (
+                    <span className="admin-dashboard-batch-dates">
+                      Periode pendaftaran: {new Date(activeBatchQuery.data.batch.start_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} – {new Date(activeBatchQuery.data.batch.end_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                    </span>
+                  )}
                 </div>
                 <label className="admin-dashboard-batch-filter">
                   <span>Filter Batch</span>
