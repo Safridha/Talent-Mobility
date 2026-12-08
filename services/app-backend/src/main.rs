@@ -812,6 +812,7 @@ struct AdminNotificationsResponse {
 #[derive(FromRow, Serialize)]
 struct AdminDashboardMetrics {
     applications_total: i64,
+    unique_applicants: i64,
     applications_submitted: i64,
     applications_screening: i64,
     applications_interview: i64,

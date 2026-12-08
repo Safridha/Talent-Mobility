@@ -469,7 +469,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
                     <section aria-label="Total lamaran" className="admin-summary-card admin-summary-total">
                       <span>Total lamaran</span>
                       <strong>{metrics.applications_total}</strong>
-                      <small>Semua tahap seleksi</small>
+                      <small>Dari {metrics.unique_applicants} orang · Semua tahap seleksi</small>
                     </section>
                     {applicationStatusOptions.map((status) => (
                       <button
