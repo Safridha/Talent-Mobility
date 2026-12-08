@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, Building2, CheckCheck, Eye, FileText, CalendarRange, LayoutGrid, Palette, ShieldCheck, Users, X } from 'lucide-react'
+import { ArrowRight, Bell, Building2, CalendarDays, CalendarRange, CheckCheck, CheckCircle2, Clock, Eye, FileText, Inbox, Layers, LayoutGrid, MessageSquare, Palette, Search, ShieldCheck, Users, X, XCircle } from 'lucide-react'
 import { apiDownload, apiRequest } from '../../api'
 import Brand from '../../components/Brand'
 import AccountSettingsMenu from '../../components/account/AccountSettingsMenu'
 import { applicationStatusOptions } from '../applications/status'
+import { batchPhaseLabels, daysBetween, formatBatchDate, formatBatchRange } from '../batches/batchFormat'
 import { AccountSettingsPage } from '../account/AccountSettings'
 import { useAccountAvatar } from '../account/useAccountAvatar.ts'
 import { AdminTableToolbar } from './AdminPrimitives'
@@ -40,6 +41,25 @@ const ADMIN_VIEW_PRESENTATION = {
   theme: { label: 'Tema', shortLabel: 'Tema', icon: Palette },
 }
 // Excel gets every column; the PDF folds them into a few readable ones (name + NIP + email, etc.).
+
+const DASHBOARD_STATUS_ICONS = {
+  submitted: Inbox,
+  screening: Search,
+  interview: MessageSquare,
+  accepted: CheckCircle2,
+  rejected: XCircle,
+}
+
+function formatRatio(total, unique) {
+  if (!unique) return 'Belum ada pelamar'
+  const ratio = (total / unique).toLocaleString('id-ID', { maximumFractionDigits: 1 })
+  return `Rata-rata ${ratio} lamaran/orang`
+}
+
+function formatShare(count, total) {
+  if (!total) return '0%'
+  return `${Math.round((count / total) * 100)}%`
+}
 
 function saveDownload(blob, filename) {
   const url = URL.createObjectURL(blob)
@@ -462,66 +482,214 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
         ) : <>
         {(error || queryError) && <p className="admin-alert error" role="alert">{error || queryError}</p>}
         {activeView === 'dashboard' && (
-          isLoading ? <section className="admin-loading">Memuat dashboard...</section> : metrics && (
-            <section className="admin-dashboard-view">
-              <div className="admin-dashboard-toolbar admin-dashboard-active-banner">
-                <div className="admin-dashboard-batch-heading">
-                  <strong>
-                    {activeBatchQuery.data?.batch
-                      ? `Batch Aktif Saat Ini: ${activeBatchQuery.data.batch.name}`
-                      : (metrics.selected_batch_name ? `Rekap ${metrics.selected_batch_name}` : 'Rekap Semua Batch')}
-                  </strong>
-                  {activeBatchQuery.data?.batch?.start_date && activeBatchQuery.data?.batch?.end_date && (
-                    <span className="admin-dashboard-batch-dates">
-                      Periode pendaftaran: {new Date(activeBatchQuery.data.batch.start_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} – {new Date(activeBatchQuery.data.batch.end_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+          isLoading ? <section className="admin-loading">Memuat dashboard...</section> : metrics && (() => {
+            const batchInfo = activeBatchQuery.data
+            const activeBatch = batchInfo?.batch ?? null
+            const activePhase = batchInfo?.phase ?? null
+            const selectedBatchValue = dashboardBatchFilter || (metrics.selected_batch_id ? String(metrics.selected_batch_id) : 'all')
+            const isViewingDifferentBatch = Boolean(activeBatch && selectedBatchValue !== String(activeBatch.id))
+            const scopeLabel = metrics.selected_batch_name || 'Semua Batch'
+            const totalApplications = metrics.applications_total ?? 0
+            const inProgressCount = (metrics.applications_submitted ?? 0) + (metrics.applications_screening ?? 0) + (metrics.applications_interview ?? 0)
+            const decidedCount = (metrics.applications_accepted ?? 0) + (metrics.applications_rejected ?? 0)
+            const daysLeft = activeBatch && activePhase === 'registration' && batchInfo?.today
+              ? daysBetween(batchInfo.today, activeBatch.registration_end)
+              : null
+
+            function openApplicationsFromDashboard(statusValue) {
+              setApplicationStatusFilter(statusValue)
+              setApplicationBatchChoice(selectedBatchValue === 'all' ? 'all' : selectedBatchValue)
+              navigateView('applications')
+            }
+
+            return (
+              <section className="admin-dashboard-view">
+                <header aria-label="Informasi batch aktif dan filter dashboard" className={`admin-dashboard-toolbar admin-dashboard-active-banner${activeBatch ? '' : ' is-idle'}`}>
+                  <div className="admin-dashboard-banner-lead">
+                    <span aria-hidden="true" className="admin-dashboard-banner-icon">
+                      {activeBatch ? <CalendarDays size={20} /> : <Clock size={20} />}
                     </span>
-                  )}
-                </div>
-                <label className="admin-dashboard-batch-filter">
-                  <span>Filter Batch</span>
-                  <select
-                    aria-label="Filter Batch Dashboard"
-                    onChange={(event) => setDashboardBatchFilter(event.target.value)}
-                    value={dashboardBatchFilter || (metrics.selected_batch_id ? String(metrics.selected_batch_id) : 'all')}
-                  >
-                    {(metrics.batches || []).map((batch) => (
-                      <option key={batch.id} value={String(batch.id)}>
-                        {batch.name}{batch.is_active ? ' (Aktif)' : ''}
-                      </option>
-                    ))}
-                    <option value="all">Semua Batch</option>
-                  </select>
-                </label>
-              </div>
-              <div className="admin-dashboard-summary">
+                    <div className="admin-dashboard-batch-heading">
+                      <div className="admin-dashboard-batch-title-row">
+                        <h2>
+                          {activeBatch
+                            ? `Batch Aktif Saat Ini: ${activeBatch.name}`
+                            : 'Tidak ada batch aktif saat ini'}
+                        </h2>
+                        {activeBatch && activePhase && batchPhaseLabels[activePhase] && (
+                          <span className={`admin-dashboard-phase-pill is-${activePhase}`}>
+                            <span aria-hidden="true" className="admin-dashboard-phase-dot" />
+                            {batchPhaseLabels[activePhase]}
+                          </span>
+                        )}
+                      </div>
+                      <p className="admin-dashboard-batch-dates">
+                        {activeBatch ? (
+                          <>
+                            <span>
+                              Pendaftaran: <strong>{formatBatchRange(activeBatch.registration_start, activeBatch.registration_end)}</strong>
+                            </span>
+                            {activeBatch.interview_start && activeBatch.interview_end && (
+                              <span className="admin-dashboard-meta-sep" aria-hidden="true">·</span>
+                            )}
+                            {activeBatch.interview_start && activeBatch.interview_end && (
+                              <span>
+                                Wawancara: <strong>{formatBatchRange(activeBatch.interview_start, activeBatch.interview_end)}</strong>
+                              </span>
+                            )}
+                            {daysLeft !== null && (
+                              <>
+                                <span className="admin-dashboard-meta-sep" aria-hidden="true">·</span>
+                                <span className="admin-dashboard-countdown">
+                                  {daysLeft <= 0 ? 'Hari terakhir pendaftaran' : `Sisa ${daysLeft} hari`}
+                                </span>
+                              </>
+                            )}
+                          </>
+                        ) : batchInfo?.next_batch ? (
+                          <>Jadwal berikutnya: <strong>{batchInfo.next_batch.name}</strong> (dibuka {formatBatchDate(batchInfo.next_batch.registration_start)})</>
+                        ) : batchInfo?.previous_batch ? (
+                          <>Batch terakhir: <strong>{batchInfo.previous_batch.name}</strong> (selesai {formatBatchDate(batchInfo.previous_batch.interview_end)})</>
+                        ) : (
+                          'Belum ada jadwal batch periode yang aktif.'
+                        )}
+                      </p>
+                      {isViewingDifferentBatch && (
+                        <p className="admin-dashboard-scope-note">
+                          Data kartu di bawah menampilkan rekap: <strong>{scopeLabel}</strong>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <label className="admin-dashboard-batch-filter">
+                    <span>Filter Batch</span>
+                    <select
+                      aria-label="Filter Batch Dashboard"
+                      onChange={(event) => setDashboardBatchFilter(event.target.value)}
+                      value={selectedBatchValue}
+                    >
+                      {(metrics.batches || []).map((batch) => (
+                        <option key={batch.id} value={String(batch.id)}>
+                          {batch.name}{batch.is_active ? ' (Aktif)' : ''}
+                        </option>
+                      ))}
+                      <option value="all">Semua Batch</option>
+                    </select>
+                  </label>
+                </header>
+
                 {canViewApplications && (
                   <>
-                    <section aria-label="Total lamaran" className="admin-summary-card admin-summary-total">
-                      <span>Total lamaran</span>
-                      <strong>{metrics.applications_total}</strong>
-                      <small>Dari {metrics.unique_applicants} orang · Semua tahap seleksi</small>
-                    </section>
-                    {applicationStatusOptions.map((status) => (
+                    <div className="admin-dashboard-summary">
                       <button
-                        aria-label={`Lihat ${metrics[`applications_${status.value}`]} lamaran dengan status ${status.label}`}
-                        className={`admin-summary-card admin-summary-status status-${status.value}`}
-                        key={status.value}
-                        onClick={() => {
-                          setApplicationStatusFilter(status.value)
-                          navigateView('applications')
-                        }}
+                        aria-label={`Lihat seluruh ${totalApplications} lamaran pada ${scopeLabel}`}
+                        className="admin-summary-card admin-summary-total"
+                        onClick={() => openApplicationsFromDashboard('all')}
                         type="button"
                       >
-                        <span>{status.label}</span>
-                        <strong>{metrics[`applications_${status.value}`]}</strong>
-                        <small>Lihat lamaran</small>
+                        <div className="admin-summary-head">
+                          <span>Total lamaran</span>
+                          <span aria-hidden="true" className="admin-summary-icon"><Layers size={16} /></span>
+                        </div>
+                        <div className="admin-summary-value">
+                          <strong>{totalApplications.toLocaleString('id-ID')}</strong>
+                          <span className="admin-summary-pill">
+                            {metrics.unique_applicants.toLocaleString('id-ID')} orang
+                          </span>
+                        </div>
+                        <div className="admin-summary-foot">
+                          <small>{formatRatio(totalApplications, metrics.unique_applicants)}</small>
+                          <span className="admin-summary-cta">
+                            Semua <ArrowRight aria-hidden="true" size={13} />
+                          </span>
+                        </div>
                       </button>
-                    ))}
+
+                      {applicationStatusOptions.map((status) => {
+                        const count = metrics[`applications_${status.value}`] ?? 0
+                        const sharePercent = totalApplications ? Math.round((count / totalApplications) * 100) : 0
+                        const StatusIcon = DASHBOARD_STATUS_ICONS[status.value]
+                        return (
+                          <button
+                            aria-label={`Lihat ${count} lamaran dengan status ${status.label} pada ${scopeLabel}`}
+                            className={`admin-summary-card admin-summary-status status-${status.value}`}
+                            key={status.value}
+                            onClick={() => openApplicationsFromDashboard(status.value)}
+                            type="button"
+                          >
+                            <div className="admin-summary-head">
+                              <span>{status.label}</span>
+                              <span aria-hidden="true" className="admin-summary-icon">
+                                <StatusIcon size={16} />
+                              </span>
+                            </div>
+                            <div className="admin-summary-value">
+                              <strong>{count.toLocaleString('id-ID')}</strong>
+                              <span className="admin-summary-share">{formatShare(count, totalApplications)}</span>
+                            </div>
+                            <div className="admin-summary-foot">
+                              <div aria-hidden="true" className="admin-summary-meter">
+                                <span style={{ width: `${sharePercent}%` }} />
+                              </div>
+                              <span className="admin-summary-cta">
+                                Lihat lamaran <ArrowRight aria-hidden="true" size={13} />
+                              </span>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <article aria-label="Distribusi tahap seleksi" className="admin-dashboard-funnel">
+                      <div className="admin-dashboard-funnel-head">
+                        <div>
+                          <h3>Distribusi Tahap Seleksi</h3>
+                          <p>
+                            {totalApplications > 0
+                              ? `${scopeLabel} · ${inProgressCount.toLocaleString('id-ID')} dalam proses, ${decidedCount.toLocaleString('id-ID')} sudah diputuskan`
+                              : `${scopeLabel} · Belum ada lamaran yang masuk`}
+                          </p>
+                        </div>
+                        <span className="admin-dashboard-funnel-total">
+                          {metrics.unique_applicants.toLocaleString('id-ID')} pelamar unik
+                        </span>
+                      </div>
+                      <div aria-hidden="true" className="admin-dashboard-funnel-bar">
+                        {totalApplications > 0 ? applicationStatusOptions.map((status) => {
+                          const count = metrics[`applications_${status.value}`] ?? 0
+                          if (!count) return null
+                          const width = (count / totalApplications) * 100
+                          return (
+                            <span
+                              className={`funnel-seg status-${status.value}`}
+                              key={status.value}
+                              style={{ width: `${width}%` }}
+                              title={`${status.label}: ${count} (${formatShare(count, totalApplications)})`}
+                            />
+                          )
+                        }) : (
+                          <span className="funnel-seg is-empty" style={{ width: '100%' }} />
+                        )}
+                      </div>
+                      <ul className="admin-dashboard-funnel-legend">
+                        {applicationStatusOptions.map((status) => {
+                          const count = metrics[`applications_${status.value}`] ?? 0
+                          return (
+                            <li key={status.value}>
+                              <span aria-hidden="true" className={`funnel-dot status-${status.value}`} />
+                              <span className="funnel-label">{status.label}</span>
+                              <strong>{count.toLocaleString('id-ID')}</strong>
+                              <span className="funnel-pct">({formatShare(count, totalApplications)})</span>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </article>
                   </>
                 )}
-              </div>
-            </section>
-          )
+              </section>
+            )
+          })()
         )}
         {activeView === 'applications' && (
           <section className="admin-table-panel">
