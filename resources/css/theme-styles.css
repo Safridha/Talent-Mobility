@@ -328,7 +328,7 @@
 [data-theme]:not([data-theme="default"]) .batch-card,
 [data-theme]:not([data-theme="default"]) .batch-table-card,
 [data-theme]:not([data-theme="default"]) .batch-units-card,
-[data-theme]:not([data-theme="default"]) .admin-summary-card,
+[data-theme]:not([data-theme="default"]) .admin-summary-card:not(.admin-summary-total),
 [data-theme]:not([data-theme="default"]) .direct-application-card,
 [data-theme]:not([data-theme="default"]) .not-found-card,
 [data-theme]:not([data-theme="default"]) .first-login-card,

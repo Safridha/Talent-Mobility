@@ -2487,6 +2487,34 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
   font-variant-numeric: tabular-nums;
 }
 
+/* Warna teks palet hijau dijaga kontrasnya pada permukaan dashboard yang terang. */
+[data-palette="hijau"] .admin-dashboard-batch-heading h2,
+[data-palette="hijau"] .admin-dashboard-batch-dates,
+[data-palette="hijau"] .admin-dashboard-batch-dates strong,
+[data-palette="hijau"] .admin-dashboard-batch-filter > span,
+[data-palette="hijau"] .admin-dashboard-countdown,
+[data-palette="hijau"] .admin-summary-cta {
+  color: #155f47;
+}
+
+[data-palette="hijau"] .admin-summary-total .admin-summary-cta {
+  color: var(--c-93c5fd);
+}
+
+[data-palette="hijau"] .admin-dashboard-summary .admin-summary-status.status-screening,
+[data-palette="hijau"] .admin-dashboard-summary .admin-summary-status.status-submitted {
+  --status-ink: #155f47;
+}
+
+[data-palette="hijau"] .admin-dashboard-active-banner:not(.is-idle) .admin-dashboard-banner-icon {
+  color: #102920;
+}
+
+[data-palette="hijau"] .admin-dashboard-funnel-head p,
+[data-palette="hijau"] .admin-dashboard-funnel .funnel-pct {
+  color: #4f615b;
+}
+
 @container dashboard (inline-size < 740px) {
   .admin-dashboard-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
