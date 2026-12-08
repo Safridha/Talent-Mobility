@@ -97,9 +97,10 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
     refetchOnWindowFocus: true,
     retry: false,
   })
+  const [dashboardBatchFilter, setDashboardBatchFilter] = useState('')
   const dashboardQuery = useQuery({
-    queryKey: queryKeys.adminDashboard,
-    queryFn: () => apiRequest('/admin/dashboard'),
+    queryKey: [...queryKeys.adminDashboard, dashboardBatchFilter],
+    queryFn: () => apiRequest(dashboardBatchFilter ? `/admin/dashboard?batch_id=${encodeURIComponent(dashboardBatchFilter)}` : '/admin/dashboard'),
     enabled: canViewApplications,
   })
   const applicationsQuery = useQuery({
@@ -463,6 +464,26 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
         {activeView === 'dashboard' && (
           isLoading ? <section className="admin-loading">Memuat dashboard...</section> : metrics && (
             <section className="admin-dashboard-view">
+              <div className="admin-dashboard-toolbar">
+                <div className="admin-dashboard-batch-heading">
+                  <strong>{metrics.selected_batch_name ? `Rekap ${metrics.selected_batch_name}` : 'Rekap Semua Batch'}</strong>
+                </div>
+                <label className="admin-dashboard-batch-filter">
+                  <span>Filter Batch</span>
+                  <select
+                    aria-label="Filter Batch Dashboard"
+                    onChange={(event) => setDashboardBatchFilter(event.target.value)}
+                    value={dashboardBatchFilter || (metrics.selected_batch_id ? String(metrics.selected_batch_id) : 'all')}
+                  >
+                    {(metrics.batches || []).map((batch) => (
+                      <option key={batch.id} value={String(batch.id)}>
+                        {batch.name}{batch.is_active ? ' (Aktif)' : ''}
+                      </option>
+                    ))}
+                    <option value="all">Semua Batch</option>
+                  </select>
+                </label>
+              </div>
               <div className="admin-dashboard-summary">
                 {canViewApplications && (
                   <>

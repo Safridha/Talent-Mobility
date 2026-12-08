@@ -809,7 +809,19 @@ struct AdminNotificationsResponse {
     read_count: i64,
 }
 
+#[derive(Deserialize)]
+struct AdminDashboardQuery {
+    batch_id: Option<String>,
+}
+
 #[derive(FromRow, Serialize)]
+struct DashboardBatchOption {
+    id: i64,
+    name: String,
+    is_active: bool,
+}
+
+#[derive(Serialize)]
 struct AdminDashboardMetrics {
     applications_total: i64,
     unique_applicants: i64,
@@ -818,6 +830,9 @@ struct AdminDashboardMetrics {
     applications_interview: i64,
     applications_accepted: i64,
     applications_rejected: i64,
+    selected_batch_id: Option<i64>,
+    selected_batch_name: Option<String>,
+    batches: Vec<DashboardBatchOption>,
 }
 
 #[cfg(test)]

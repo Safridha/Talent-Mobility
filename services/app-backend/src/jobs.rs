@@ -216,22 +216,73 @@ pub(super) fn is_valid_job_status_update(status: &str) -> bool {
     matches!(status, "open" | "closed")
 }
 
+#[derive(FromRow)]
+struct DashboardCountsRow {
+    applications_total: i64,
+    unique_applicants: i64,
+    applications_submitted: i64,
+    applications_screening: i64,
+    applications_interview: i64,
+    applications_accepted: i64,
+    applications_rejected: i64,
+}
+
 pub(super) async fn admin_dashboard(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(query): Query<AdminDashboardQuery>,
 ) -> Result<Json<AdminDashboardMetrics>, ApiError> {
     let admin = authorized_admin_context(&state.pool, &headers).await?;
     admin.require_permission(APPLICATIONS_VIEW)?;
-    let metrics = sqlx::query_as::<_, AdminDashboardMetrics>(
-        "WITH visible_applications AS (SELECT applications.status, applications.applicant_id FROM applications JOIN departments AS target_department ON target_department.id = applications.target_department_id WHERE applications.job_id IS NULL AND ($1 IN ('super_admin', 'admin') OR ($1 = 'division_head' AND target_department.division_id = $2) OR ($1 = 'department_head' AND target_department.id = $3))) SELECT COUNT(*) AS applications_total, COUNT(DISTINCT applicant_id) AS unique_applicants, COUNT(*) FILTER (WHERE status = 'submitted') AS applications_submitted, COUNT(*) FILTER (WHERE status = 'screening') AS applications_screening, COUNT(*) FILTER (WHERE status = 'interview') AS applications_interview, COUNT(*) FILTER (WHERE status = 'accepted') AS applications_accepted, COUNT(*) FILTER (WHERE status = 'rejected') AS applications_rejected FROM visible_applications",
+
+    let batches = sqlx::query_as::<_, DashboardBatchOption>(
+        "SELECT id, name, ((NOW() AT TIME ZONE 'Asia/Jakarta')::date BETWEEN registration_start AND interview_end) AS is_active FROM application_batches ORDER BY registration_start DESC, id DESC",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal_error)?;
+
+    let (selected_batch_id, selected_batch_name) = match query.batch_id.as_deref() {
+        Some("all") => (None, None),
+        Some(raw_id) => {
+            let parsed_id = raw_id
+                .parse::<i64>()
+                .map_err(|_| ApiError::BadRequest("Batch tidak valid."))?;
+            let found = batches
+                .iter()
+                .find(|batch| batch.id == parsed_id)
+                .ok_or_else(|| ApiError::NotFound("Batch tidak ditemukan."))?;
+            (Some(found.id), Some(found.name.clone()))
+        }
+        None => match batches.iter().find(|batch| batch.is_active) {
+            Some(active) => (Some(active.id), Some(active.name.clone())),
+            None => (None, None),
+        },
+    };
+
+    let counts = sqlx::query_as::<_, DashboardCountsRow>(
+        "WITH visible_applications AS (SELECT applications.status, applications.applicant_id FROM applications JOIN departments AS target_department ON target_department.id = applications.target_department_id WHERE applications.job_id IS NULL AND ($4::BIGINT IS NULL OR applications.batch_id = $4) AND ($1 IN ('super_admin', 'admin') OR ($1 = 'division_head' AND target_department.division_id = $2) OR ($1 = 'department_head' AND target_department.id = $3))) SELECT COUNT(*) AS applications_total, COUNT(DISTINCT applicant_id) AS unique_applicants, COUNT(*) FILTER (WHERE status = 'submitted') AS applications_submitted, COUNT(*) FILTER (WHERE status = 'screening') AS applications_screening, COUNT(*) FILTER (WHERE status = 'interview') AS applications_interview, COUNT(*) FILTER (WHERE status = 'accepted') AS applications_accepted, COUNT(*) FILTER (WHERE status = 'rejected') AS applications_rejected FROM visible_applications",
     )
     .bind(&admin.admin_role)
     .bind(admin.division_id)
     .bind(admin.department_id)
+    .bind(selected_batch_id)
     .fetch_one(&state.pool)
     .await
     .map_err(internal_error)?;
-    Ok(Json(metrics))
+
+    Ok(Json(AdminDashboardMetrics {
+        applications_total: counts.applications_total,
+        unique_applicants: counts.unique_applicants,
+        applications_submitted: counts.applications_submitted,
+        applications_screening: counts.applications_screening,
+        applications_interview: counts.applications_interview,
+        applications_accepted: counts.applications_accepted,
+        applications_rejected: counts.applications_rejected,
+        selected_batch_id,
+        selected_batch_name,
+        batches,
+    }))
 }
 
 #[cfg(test)]
