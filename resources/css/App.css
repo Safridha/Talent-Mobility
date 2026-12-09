@@ -1296,7 +1296,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .division-exclusion-notice h3 { margin: 0; color: inherit; font-size: 16px; }
 .division-exclusion-notice p { margin: 3px 0 0; font-size: 14px; }
 article.job-card.direct-application-card.is-division-excluded { border-color: var(--c-fde68a); border-block-start: 3px solid var(--c-b45309); }
-button.apply-button.division-exclusion-action:disabled { border: 1px solid var(--c-fde68a); background: var(--c-fffbeb); color: var(--c-92400e); box-shadow: none; cursor: not-allowed; opacity: 1; }
+.direct-application-card.is-division-excluded .card-footer { display: flex; flex-flow: row wrap; align-items: stretch; }
+.direct-application-card.is-division-excluded .card-footer button { flex: 1 1 auto; padding: 6px 12px; }
+button.apply-button.division-exclusion-action:disabled { gap: 4px; max-width: 100%; white-space: normal; line-height: 1.3; border: 1px solid var(--c-fde68a); background: var(--c-fffbeb); color: var(--c-92400e); box-shadow: none; cursor: not-allowed; opacity: 1; }
 .division-exclusion-action svg { flex: none; }
 .job-pagination { margin-top: 28px; }
 .job-pagination-gap { display: inline-grid; min-width: 24px; min-height: 40px; place-items: center; color: var(--c-94a3b8); font-weight: 700; }
