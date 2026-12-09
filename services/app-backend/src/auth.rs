@@ -560,7 +560,7 @@ async fn build_applicant_profile_response(
     })
 }
 
-/// Applicants maintain their own roster details (everything except the NIP).
+/// Applicants maintain their own roster details (everything except NIP, Divisi, and Departemen).
 pub(super) async fn update_applicant_employee_profile(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -572,7 +572,7 @@ pub(super) async fn update_applicant_employee_profile(
     }
     let profile = resolve_applicant_profile(&state.pool, &input).await?;
     let updated = sqlx::query(
-        "UPDATE applicants SET department_id = $2, position_title = $3, last_education = $4, bureau_id = $5 WHERE id = $6 AND division_id IS NOT DISTINCT FROM $1",
+        "UPDATE applicants SET position_title = $3, last_education = $4, bureau_id = $5 WHERE id = $6 AND division_id IS NOT DISTINCT FROM $1 AND department_id IS NOT DISTINCT FROM $2",
     )
     .bind(profile.division_id)
     .bind(profile.department_id)
@@ -591,7 +591,7 @@ pub(super) async fn update_applicant_employee_profile(
     })?;
     if updated.rows_affected() == 0 {
         return Err(ApiError::Conflict(
-            "Divisi akun hanya dapat ditetapkan atau diubah oleh admin. Muat ulang profil jika admin baru saja mengubah divisi Anda.",
+            "Divisi dan departemen akun hanya dapat ditetapkan atau diubah oleh admin. Muat ulang profil jika admin baru saja mengubah data Anda.",
         ));
     }
     Ok(Json(

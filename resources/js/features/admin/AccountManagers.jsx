@@ -422,7 +422,7 @@ export function AccountListManager({
             />
           </label>
           {form.division_id && (
-            <label><span>Departemen (Unit Kerja)</span>
+            <label><span>Departemen</span>
               <SearchableSelect
                 onChange={(value) => setForm((current) => ({ ...current, department_id: value, bureau_id: '' }))}
                 options={[

@@ -23,11 +23,12 @@ export function AccountSettingsPage({
   const [email, setEmail] = useState(session.user.email || '')
   const [employeeNumber, setEmployeeNumber] = useState(session.user.employee_number || '')
   const isApplicant = session.role === 'applicant'
-  const [master, setMaster] = useState({ departments: [], bureaus: [] })
+  const [master, setMaster] = useState({ bureaus: [] })
   const [masterError, setMasterError] = useState('')
   const [divisionId, setDivisionId] = useState('')
   const [divisionName, setDivisionName] = useState('')
   const [departmentId, setDepartmentId] = useState('')
+  const [departmentName, setDepartmentName] = useState('')
   const [bureauId, setBureauId] = useState('')
   const [positionTitle, setPositionTitle] = useState('')
   const [lastEducation, setLastEducation] = useState('')
@@ -51,6 +52,7 @@ export function AccountSettingsPage({
     setDivisionId(profile.division_id ? String(profile.division_id) : '')
     setDivisionName(profile.division_name || '')
     setDepartmentId(profile.department_id ? String(profile.department_id) : '')
+    setDepartmentName(profile.department_name || '')
     setBureauId(profile.bureau_id ? String(profile.bureau_id) : '')
     setPositionTitle(profile.position_title || '')
     setLastEducation(profile.last_education || '')
@@ -61,7 +63,7 @@ export function AccountSettingsPage({
     let active = true
     apiRequest('/account/employee-master')
       .then((response) => { if (active) setMaster({ bureaus: [], ...response }) })
-      .catch(() => { if (active) setMasterError('Daftar divisi dan departemen belum dapat dimuat. Muat ulang halaman; jika masih gagal, hubungi administrator.') })
+      .catch(() => { if (active) setMasterError('Daftar biro / bengkel belum dapat dimuat. Muat ulang halaman; jika masih gagal, hubungi administrator.') })
     return () => { active = false }
   }, [isApplicant])
 
@@ -287,21 +289,14 @@ export function AccountSettingsPage({
                     <input readOnly value={divisionName || 'Belum ditetapkan'} />
                     <span className="account-settings-hint">Hubungi admin untuk memperbarui divisi pada akun Anda.</span>
                   </label>
-                  {masterError && <span className="account-settings-hint error" role="alert">{masterError}</span>}
-                  {divisionId && (
-                    <label>Departemen (Unit Kerja)
-                      <SearchableSelect
-                        onChange={(value) => { setDepartmentId(value); setBureauId('') }}
-                        options={[
-                          { value: '', label: 'Belum diisi' },
-                          ...master.departments
-                            .filter((item) => String(item.division_id) === divisionId)
-                            .map((item) => ({ value: String(item.id), label: item.name })),
-                        ]}
-                        placeholder="Pilih departemen"
-                        value={departmentId}
-                      />
+                  {departmentName && (
+                    <label>Departemen
+                      <input readOnly value={departmentName} />
+                      <span className="account-settings-hint">Hubungi admin untuk memperbarui departemen pada akun Anda.</span>
                     </label>
+                  )}
+                  {departmentId && masterError && (
+                    <span className="account-settings-hint error" role="alert">{masterError}</span>
                   )}
                   {departmentId && (
                     <label>Biro / Bengkel
