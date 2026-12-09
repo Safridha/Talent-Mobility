@@ -31,6 +31,19 @@ function describe(data, isDivisionExcluded) {
       ],
     }
   }
+  if (isDivisionExcluded && !batch && next) {
+    return {
+      tone: 'excluded',
+      icon: Lock,
+      step: previous ? 2 : -1,
+      badge: 'Batch mendatang - Dikecualikan',
+      title: `${next.name} belum dibuka`,
+      summary: [
+        { text: 'Divisi pada akun Anda dikecualikan dari batch mendatang ini.', accent: true },
+        { text: `Dijadwalkan dibuka ${formatBatchDate(next.registration_start)}.` },
+      ],
+    }
+  }
   if (phase === 'registration') {
     const daysLeft = daysBetween(today, batch.registration_end)
     return {

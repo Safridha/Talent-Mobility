@@ -421,6 +421,14 @@ pub(super) async fn admin_import_accounts(
                             .await
                             .map_err(internal_error)?;
                     }
+                    if new_division != old_division {
+                        // Force session refresh so batch-exclusion UI never uses a stale division_id.
+                        sqlx::query("DELETE FROM applicant_tokens WHERE applicant_id = $1")
+                            .bind(id)
+                            .execute(&mut *transaction)
+                            .await
+                            .map_err(internal_error)?;
+                    }
                     updated += 1;
                     if changes.len() < 50 {
                         changes.push(json!({ "employee_number": employee_number, "name": name, "fields": fields, "matched_by_verifiers": matched_by_verifiers, "old_employee_number": old_number }));

@@ -904,7 +904,8 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
               <button className="detail-button" onClick={() => setSelectedDirectTarget(null)} type="button">Tutup</button>
               <button
                 className={`apply-button${isDivisionExcluded ? ' division-exclusion-action' : ''}`}
-                disabled={isDivisionExcluded || appliedDirectTargetKeys.has(selectedDirectTarget.key) || isApplyLimitReached || Boolean(applyingJobId)}
+                disabled={isDivisionExcluded || appliedDirectTargetKeys.has(selectedDirectTarget.key) || !isUnitOpen(selectedDirectTarget) || isApplyLimitReached || Boolean(applyingJobId)}
+                title={!isDivisionExcluded && !isUnitOpen(selectedDirectTarget) ? (isRegistrationOpen ? 'Unit ini tidak dibuka pada batch yang sedang berlangsung' : 'Pendaftaran belum dibuka atau sudah ditutup') : undefined}
                 onClick={() => {
                   const target = selectedDirectTarget
                   setSelectedDirectTarget(null)
@@ -914,7 +915,11 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
               >
                 {isDivisionExcluded
                   ? <><LockKeyhole aria-hidden="true" size={14} /> Tidak dapat melamar</>
-                  : appliedDirectTargetKeys.has(selectedDirectTarget.key) ? 'Sudah melamar' : isApplyLimitReached ? 'Batas habis' : 'Apply'}
+                  : appliedDirectTargetKeys.has(selectedDirectTarget.key)
+                    ? 'Sudah melamar'
+                    : !isUnitOpen(selectedDirectTarget)
+                      ? (isRegistrationOpen ? 'Tidak dibuka' : 'Pendaftaran ditutup')
+                      : isApplyLimitReached ? 'Batas habis' : 'Apply'}
               </button>
             </footer>
           </section>

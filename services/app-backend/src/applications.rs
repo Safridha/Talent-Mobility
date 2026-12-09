@@ -472,7 +472,7 @@ fn resolve_origin_from_profile(
 }
 
 async fn sync_origin_from_applicant_profile(
-    pool: &PgPool,
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     applicant_id: i64,
     fields: &mut ApplicationSubmissionFields,
 ) -> Result<(), ApiError> {
@@ -480,7 +480,7 @@ async fn sync_origin_from_applicant_profile(
         "SELECT employee_divisions.name, employee_departments.name, employee_bureaus.name FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
     )
     .bind(applicant_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **transaction)
     .await
     .map_err(internal_error)?
     .ok_or(ApiError::Unauthorized)?;
@@ -504,10 +504,6 @@ pub(super) async fn create_application(
     let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
     let idempotency_key = read_idempotency_key(&headers)?;
     let (mut fields, documents) = parse_application_submission(multipart).await?;
-    sync_origin_from_applicant_profile(&state.pool, applicant_id, &mut fields).await?;
-    let fingerprint = idempotency_key
-        .as_ref()
-        .map(|_| application_fingerprint(&fields, &documents));
 
     let (position_description, target_department_id, target_bureau_id) = if let Some(job_id) =
         &fields.job_id
@@ -550,6 +546,10 @@ pub(super) async fn create_application(
         registration_batch_for_department(&mut transaction, target_department_id, target_bureau_id)
             .await?;
     ensure_applicant_division_allowed(&mut transaction, batch_id, applicant_id).await?;
+    sync_origin_from_applicant_profile(&mut transaction, applicant_id, &mut fields).await?;
+    let fingerprint = idempotency_key
+        .as_ref()
+        .map(|_| application_fingerprint(&fields, &documents));
 
     // Idempotency: a retry or double click with the same key replays the first response. A concurrent
     // duplicate waits here for the first transaction to commit, so the work below runs once.
