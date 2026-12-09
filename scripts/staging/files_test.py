@@ -163,7 +163,7 @@ def lifecycle():
     admin = admin_client()
     nip = '95001'
     sql(f"DELETE FROM applicants WHERE employee_number = '{nip}'")
-    emp_div = int(sql("INSERT INTO employee_divisions (name) VALUES ('Divisi Uji File') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id"))
+    emp_div = int(sql("INSERT INTO employee_divisions (name) VALUES ('Divisi Uji File') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id"))
     status, body = admin.call('POST', '/api/admin/accounts', {'name': 'Pelamar Uji File', 'employee_number': nip, 'division_id': emp_div})
     assert status in (200, 201), (status, body)
     sql(f"UPDATE applicants SET must_change_password = FALSE WHERE employee_number = '{nip}'")

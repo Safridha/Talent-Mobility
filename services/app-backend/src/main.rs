@@ -2663,7 +2663,7 @@ mod tests {
         ));
 
         let audit_employee_division_id: i64 = sqlx::query_scalar(
-            "INSERT INTO employee_divisions (name) VALUES ('Audit Employee Division') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+            "INSERT INTO employee_divisions (name) VALUES ('Audit Employee Division') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
         )
         .fetch_one(&state.pool)
         .await
@@ -4184,7 +4184,7 @@ mod tests {
             );
         }
         let employee_division_id: i64 = sqlx::query_scalar(
-            "INSERT INTO employee_divisions (name) VALUES ('Batch Employee Division') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+            "INSERT INTO employee_divisions (name) VALUES ('Batch Employee Division') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
         )
         .fetch_one(&pool)
         .await
