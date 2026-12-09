@@ -52,9 +52,9 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
         (bureau) => String(bureau.department_id) === String(profile?.department_id),
       )
     : []
-  // Biro/Bengkel selalu opsional dengan 3 pilihan (tidak ada, pilih dari daftar, tulis manual)
-  // selama profil sudah memiliki divisi dan belum memiliki biro/bengkel tersimpan.
-  const showBureauForm = Boolean(profile) && hasDivision && !profile.bureau_id
+  // Biro/Bengkel opsional dengan 3 pilihan (tidak ada, pilih dari daftar, tulis manual)
+  // hanya muncul bila profil memiliki divisi dan departemen, serta belum memiliki biro/bengkel tersimpan.
+  const showBureauForm = Boolean(profile) && hasDivision && hasDepartment && !profile.bureau_id
   const chosenMasterBureau = departmentBureaus.find((bureau) => String(bureau.id) === profileBureauId)
   const selectedProfileBureau = profile?.bureau_id
     ? profile.bureau_name
@@ -239,14 +239,7 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
                     </label>
                     <label className={departmentBureaus.length ? '' : 'is-disabled'}>
                       <input checked={bureauMode === 'master'} disabled={!departmentBureaus.length} name="bureau-mode" onChange={() => setBureauMode('master')} type="radio" />
-                      <span>
-                        Pilih dari daftar
-                        {departmentBureaus.length
-                          ? ''
-                          : hasDepartment
-                            ? ' (belum ada untuk departemen ini)'
-                            : ' (tidak tersedia tanpa departemen)'}
-                      </span>
+                      <span>Pilih dari daftar{departmentBureaus.length ? '' : ' (belum ada untuk departemen ini)'}</span>
                     </label>
                     <label>
                       <input checked={bureauMode === 'manual'} name="bureau-mode" onChange={() => setBureauMode('manual')} type="radio" />
