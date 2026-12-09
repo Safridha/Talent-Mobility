@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../query/queryKeys'
 import ApplicationForm from './ApplicationForm'
 import JobCardSkeletons from '../../components/JobCardSkeletons'
-import { ArrowLeft, Bell, Building2, CheckCheck, ChevronLeft, ChevronRight, Eye, FileText, LogIn, Megaphone, RotateCcw, Search, Users, Wrench, X } from 'lucide-react'
+import { ArrowLeft, Bell, Building2, CheckCheck, ChevronLeft, ChevronRight, Eye, FileText, LockKeyhole, LogIn, Megaphone, RotateCcw, Search, Users, Wrench, X } from 'lucide-react'
 import { apiRequest, apiUpload } from '../../api'
 import Brand from '../../components/Brand'
 import ModalBackdrop from '../../components/ModalBackdrop'
@@ -102,6 +102,9 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
   // Applying is only possible while a batch is open for registration, and only for the units it activates.
   const isRegistrationOpen = batchData?.phase === 'registration'
   const openBatch = isRegistrationOpen ? batchData.batch : null
+  const listingBatch = batchData?.batch ?? batchData?.next_batch
+  const excludesApplicant = (applicant) => listingBatch?.excluded_division_ids?.includes(applicant?.division_id)
+  const isDivisionExcluded = excludesApplicant(session?.applicant)
   function isUnitOpen(target) {
     if (!openBatch) return false
     if (openBatch.all_units || openBatch.department_ids.includes(target.target_department_id)) return true
@@ -313,6 +316,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
       setAuthMode('login')
       return
     }
+    if (isDivisionExcluded) return
     if (!isUnitOpen(directTarget)) {
       setApplicationActionError(isRegistrationOpen ? 'Unit tujuan ini tidak dibuka pada batch yang sedang berlangsung.' : 'Pendaftaran belum dibuka atau sudah ditutup.')
       return
@@ -333,7 +337,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
     onLogin(newSession)
     setAuthMode(null)
     setApplicationActionError('')
-    if (pendingDirectTarget && newSession.role !== 'admin') {
+    if (pendingDirectTarget && newSession.role !== 'admin' && !excludesApplicant(newSession.applicant)) {
       setApplicationFormOpen(true)
     } else {
       setPendingDirectTarget(null)
@@ -343,7 +347,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
 
   async function handleApplicationSubmit(body, idempotencyKey) {
     const position = pendingDirectTarget
-    if (!position || !session) return
+    if (!position || !session || isDivisionExcluded) return
     await submitApplication(position, body, idempotencyKey)
     setApplicationFormOpen(false)
     setPendingDirectTarget(null)
@@ -546,6 +550,22 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
 
             <BatchBanner data={batchData} />
 
+            <h2 className="public-vacancies-heading">Semua Lowongan</h2>
+            {isDivisionExcluded && (
+              <div className="division-exclusion-notice" role="status">
+                <span className="division-exclusion-icon"><LockKeyhole aria-hidden="true" size={19} /></span>
+                <div>
+                  <h3>Anda tidak dapat melamar di {listingBatch.name}</h3>
+                  <p>
+                    {session.applicant.division_name
+                      ? <><strong>{session.applicant.division_name}</strong>, divisi yang tercatat pada akun Anda, dikecualikan dari batch ini.</>
+                      : 'Divisi yang tercatat pada akun Anda dikecualikan dari batch ini.'}
+                    {' '}Anda tetap bisa melihat detail semua lowongan.
+                  </p>
+                </div>
+              </div>
+            )}
+
             <section aria-label="Pilih tujuan lamaran langsung" className="direct-application-picker">
               <header className="direct-application-picker-heading">
                 <div>
@@ -615,7 +635,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
 
             {applicationsError && <p className="login-error" role="alert">{applicationsError}</p>}
             <SuccessPopup message={applicationNotice} onClose={setApplicationNotice} />
-            {isAuthenticated && isRegistrationOpen && remainingApplications !== null && (
+            {isAuthenticated && isRegistrationOpen && !isDivisionExcluded && remainingApplications !== null && (
               <p
                 className={`apply-quota${isApplyLimitReached ? ' apply-quota-empty' : remainingApplications <= 1 ? ' apply-quota-low' : ''}`}
                 role="status"
@@ -633,7 +653,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
               <section aria-label="Pilihan unit kerja" className="direct-application-results" ref={resultsRef}>
                 <div className="results-bar">
                   <span><strong>{directTargets.length}</strong> tujuan tersedia di {divisions.length} divisi.</span>
-                  <span>Pilih unit untuk melihat cakupan tugas atau mengajukan lamaran.</span>
+                  <span>{isDivisionExcluded ? 'Pilih unit untuk melihat cakupan tugas.' : 'Pilih unit untuk melihat cakupan tugas atau mengajukan lamaran.'}</span>
                 </div>
                 <div className="job-grid public-job-grid direct-application-grid">
                   {visibleTargets.map((target) => {
@@ -642,7 +662,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                     const isApplying = applyingJobId === target.key
                     const kind = targetKind(target)
                     return (
-                      <article className={`job-card direct-application-card card-accent-${kind.tone}`} key={target.key}>
+                      <article className={`job-card direct-application-card card-accent-${kind.tone}${isDivisionExcluded ? ' is-division-excluded' : ''}`} key={target.key}>
                         <div className="card-top">
                           <span className="division-tag"><Building2 size={14} /> <span>{target.division}</span></span>
                           <span className={`target-kind target-kind-${kind.tone}`}>{kind.label}</span>
@@ -665,13 +685,15 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                             <Eye size={15} /> Lihat detail
                           </button>
                           <button
-                            className="apply-button"
-                            disabled={hasApplied || !unitOpen || isApplyLimitReached || Boolean(applyingJobId)}
-                            title={!unitOpen ? (isRegistrationOpen ? 'Unit ini tidak dibuka pada batch yang sedang berlangsung' : 'Pendaftaran belum dibuka atau sudah ditutup') : undefined}
+                            className={`apply-button${isDivisionExcluded ? ' division-exclusion-action' : ''}`}
+                            disabled={isDivisionExcluded || hasApplied || !unitOpen || isApplyLimitReached || Boolean(applyingJobId)}
+                            title={!isDivisionExcluded && !unitOpen ? (isRegistrationOpen ? 'Unit ini tidak dibuka pada batch yang sedang berlangsung' : 'Pendaftaran belum dibuka atau sudah ditutup') : undefined}
                             onClick={() => handleDirectApply(target)}
                             type="button"
                           >
-                            {isApplying ? 'Mengirim...' : hasApplied ? 'Sudah melamar' : !unitOpen ? (isRegistrationOpen ? 'Tidak dibuka' : 'Pendaftaran ditutup') : isApplyLimitReached ? 'Batas habis' : 'Apply'}
+                            {isDivisionExcluded
+                              ? <><LockKeyhole aria-hidden="true" size={14} /> Tidak dapat melamar</>
+                              : isApplying ? 'Mengirim...' : hasApplied ? 'Sudah melamar' : !unitOpen ? (isRegistrationOpen ? 'Tidak dibuka' : 'Pendaftaran ditutup') : isApplyLimitReached ? 'Batas habis' : 'Apply'}
                           </button>
                         </div>
                       </article>
@@ -830,8 +852,8 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
             <footer className="detail-actions">
               <button className="detail-button" onClick={() => setSelectedDirectTarget(null)} type="button">Tutup</button>
               <button
-                className="apply-button"
-                disabled={appliedDirectTargetKeys.has(selectedDirectTarget.key) || isApplyLimitReached || Boolean(applyingJobId)}
+                className={`apply-button${isDivisionExcluded ? ' division-exclusion-action' : ''}`}
+                disabled={isDivisionExcluded || appliedDirectTargetKeys.has(selectedDirectTarget.key) || isApplyLimitReached || Boolean(applyingJobId)}
                 onClick={() => {
                   const target = selectedDirectTarget
                   setSelectedDirectTarget(null)
@@ -839,7 +861,9 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                 }}
                 type="button"
               >
-                {appliedDirectTargetKeys.has(selectedDirectTarget.key) ? 'Sudah melamar' : isApplyLimitReached ? 'Batas habis' : 'Apply'}
+                {isDivisionExcluded
+                  ? <><LockKeyhole aria-hidden="true" size={14} /> Tidak dapat melamar</>
+                  : appliedDirectTargetKeys.has(selectedDirectTarget.key) ? 'Sudah melamar' : isApplyLimitReached ? 'Batas habis' : 'Apply'}
               </button>
             </footer>
           </section>
@@ -848,7 +872,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
       {authMode && (
         <AuthDialog initialMode={authMode} onClose={() => { setAuthMode(null); setPendingDirectTarget(null) }} onSuccess={handleAuthSuccess} />
       )}
-      {applicationFormOpen && pendingDirectTarget && session && (
+      {applicationFormOpen && pendingDirectTarget && session && !isDivisionExcluded && (
         <ApplicationForm
           directTarget={pendingDirectTarget}
           isSubmitting={applyingJobId === pendingDirectTarget.key}

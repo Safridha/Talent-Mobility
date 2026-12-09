@@ -133,6 +133,7 @@ export function AccountListManager({
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [divisionFilter, setDivisionFilter] = useState('all')
   const [editingId, setEditingId] = useState(null)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   // New key each time the create dialog opens; resent on retries/double clicks of the same submission.
@@ -377,10 +378,18 @@ export function AccountListManager({
     }
   }
 
-  const filteredAccounts = accounts.filter((account) => (
-    `${account.name} ${account.email} ${account.admin_role || ''} ${account.scope_label || ''} ${account.employee_number || ''} ${account.division_name || ''} ${account.department_name || ''} ${account.bureau_name || ''} ${account.position_title || ''}`.toLocaleLowerCase('id').includes(search.trim().toLocaleLowerCase('id'))
-    && (statusFilter === 'all' || (account.is_active ? 'active' : 'inactive') === statusFilter)
-  ))
+  const divisionOptions = isAdminAccount ? divisions : employeeMaster.divisions
+  const departmentDivisions = new Map(departments.map(({ id, division_id }) => [id, division_id]))
+  const filteredAccounts = accounts.filter((account) => {
+    const accountDivision = isAdminAccount && account.admin_role === 'department_head'
+      ? departmentDivisions.get(account.department_id)
+      : account.division_id
+    return (
+      `${account.name} ${account.email} ${account.admin_role || ''} ${account.scope_label || ''} ${account.employee_number || ''} ${account.division_name || ''} ${account.department_name || ''} ${account.bureau_name || ''} ${account.position_title || ''}`.toLocaleLowerCase('id').includes(search.trim().toLocaleLowerCase('id'))
+      && (statusFilter === 'all' || (account.is_active ? 'active' : 'inactive') === statusFilter)
+      && (divisionFilter === 'all' || (accountDivision == null ? 'none' : String(accountDivision)) === divisionFilter)
+    )
+  })
   const { items: pageAccounts, page, setPage } = useAdminPagination(filteredAccounts)
   const activeCount = accounts.filter((account) => account.is_active).length
   const activeSuperAdminCount = accounts.filter((account) => account.is_active && account.admin_role === 'super_admin').length
@@ -623,12 +632,24 @@ export function AccountListManager({
         </AdminFormDialog>
       )}
       <AdminTableToolbar
-        filters={[{
-          label: 'Status akun',
-          value: statusFilter,
-          onChange: setStatusFilter,
-          options: [{ value: 'active', label: 'Aktif' }, { value: 'inactive', label: 'Nonaktif' }],
-        }]}
+        filters={[
+          {
+            label: 'Status akun',
+            value: statusFilter,
+            onChange: setStatusFilter,
+            options: [{ value: 'active', label: 'Aktif' }, { value: 'inactive', label: 'Nonaktif' }],
+          },
+          {
+            label: 'Divisi',
+            allLabel: 'Semua divisi',
+            value: divisionFilter,
+            onChange: setDivisionFilter,
+            options: [
+              ...divisionOptions.map(({ id, name }) => ({ value: String(id), label: name })),
+              { value: 'none', label: isAdminAccount ? 'Tanpa cakupan divisi' : 'Tanpa divisi' },
+            ],
+          },
+        ]}
         onPageChange={setPage}
         onSearchChange={setSearch}
         search={search}

@@ -17,7 +17,7 @@ pub(super) async fn login(
     verify_turnstile(credentials.turnstile_token.as_deref()).await?;
 
     let applicant = sqlx::query_as::<_, ApplicantRecord>(
-        "SELECT id, name, COALESCE(email, '') AS email, COALESCE(employee_number, '') AS employee_number, password_hash, must_change_password, COALESCE(locked_until > NOW(), FALSE) AS login_locked FROM applicants WHERE employee_number = $1 AND is_active = TRUE",
+        "SELECT a.id, a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, a.division_id, d.name AS division_name, a.password_hash, a.must_change_password, COALESCE(a.locked_until > NOW(), FALSE) AS login_locked FROM applicants a LEFT JOIN employee_divisions d ON d.id = a.division_id WHERE a.employee_number = $1 AND a.is_active = TRUE",
     )
     .bind(&identifier)
     .fetch_optional(&state.pool)
@@ -61,6 +61,8 @@ pub(super) async fn login(
                         name: applicant.name,
                         email: applicant.email,
                         employee_number: applicant.employee_number,
+                        division_id: applicant.division_id,
+                        division_name: applicant.division_name,
                         must_change_password: applicant.must_change_password,
                     },
                 })),
@@ -279,8 +281,8 @@ pub(super) async fn current_session(
 ) -> Result<Json<LoginResponse>, ApiError> {
     let account = authorized_account_identity(&state.pool, &headers).await?;
     if account.role == "applicant" {
-        let applicant = sqlx::query_as::<_, (String, String, String)>(
-            "SELECT name, COALESCE(email, ''), COALESCE(employee_number, '') FROM applicants WHERE id = $1 AND is_active = TRUE",
+        let applicant = sqlx::query_as::<_, Applicant>(
+            "SELECT a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, a.division_id, d.name AS division_name, a.must_change_password FROM applicants a LEFT JOIN employee_divisions d ON d.id = a.division_id WHERE a.id = $1 AND a.is_active = TRUE",
         )
         .bind(account.id)
         .fetch_optional(&state.pool)
@@ -289,12 +291,7 @@ pub(super) async fn current_session(
         .ok_or(ApiError::Unauthorized)?;
         return Ok(Json(LoginResponse::Applicant(AuthResponse {
             role: "applicant".to_owned(),
-            applicant: Applicant {
-                name: applicant.0,
-                email: applicant.1,
-                employee_number: applicant.2,
-                must_change_password: account.must_change_password,
-            },
+            applicant,
         })));
     }
 
@@ -574,8 +571,8 @@ pub(super) async fn update_applicant_employee_profile(
         return Err(ApiError::Forbidden);
     }
     let profile = resolve_applicant_profile(&state.pool, &input).await?;
-    sqlx::query(
-        "UPDATE applicants SET division_id = $1, department_id = $2, position_title = $3, last_education = $4, bureau_id = $5 WHERE id = $6",
+    let updated = sqlx::query(
+        "UPDATE applicants SET department_id = $2, position_title = $3, last_education = $4, bureau_id = $5 WHERE id = $6 AND division_id IS NOT DISTINCT FROM $1",
     )
     .bind(profile.division_id)
     .bind(profile.department_id)
@@ -592,6 +589,11 @@ pub(super) async fn update_applicant_employee_profile(
             internal_error(error)
         }
     })?;
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::Conflict(
+            "Divisi akun hanya dapat ditetapkan atau diubah oleh admin. Muat ulang profil jika admin baru saja mengubah divisi Anda.",
+        ));
+    }
     Ok(Json(
         build_applicant_profile_response(&state.pool, account.id).await?,
     ))

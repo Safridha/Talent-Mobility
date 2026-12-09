@@ -372,11 +372,13 @@ struct AdminAccountStatusRequest {
     is_active: bool,
 }
 
-#[derive(Serialize)]
+#[derive(FromRow, Serialize)]
 struct Applicant {
     name: String,
     email: String,
     employee_number: String,
+    division_id: Option<i64>,
+    division_name: Option<String>,
     must_change_password: bool,
 }
 
@@ -418,6 +420,8 @@ struct ApplicantRecord {
     name: String,
     email: String,
     employee_number: String,
+    division_id: Option<i64>,
+    division_name: Option<String>,
     password_hash: String,
     must_change_password: bool,
     login_locked: bool,

@@ -1,9 +1,11 @@
 use super::*;
 
 const JAKARTA_TODAY: &str = "(NOW() AT TIME ZONE 'Asia/Jakarta')::date";
-const BATCH_SELECT: &str = "SELECT b.id, b.name, b.registration_start::text AS registration_start, b.registration_end::text AS registration_end, b.interview_start::text AS interview_start, b.interview_end::text AS interview_end, b.all_units, b.max_applications, ARRAY(SELECT d.department_id FROM application_batch_departments d WHERE d.batch_id = b.id ORDER BY d.department_id) AS department_ids, ARRAY(SELECT bu.bureau_id FROM application_batch_bureaus bu WHERE bu.batch_id = b.id ORDER BY bu.bureau_id) AS bureau_ids, (SELECT COUNT(*) FROM applications a WHERE a.batch_id = b.id) AS application_count FROM application_batches b";
+const BATCH_SELECT: &str = "SELECT b.id, b.name, b.registration_start::text AS registration_start, b.registration_end::text AS registration_end, b.interview_start::text AS interview_start, b.interview_end::text AS interview_end, b.all_units, b.max_applications, ARRAY(SELECT d.department_id FROM application_batch_departments d WHERE d.batch_id = b.id ORDER BY d.department_id) AS department_ids, ARRAY(SELECT bu.bureau_id FROM application_batch_bureaus bu WHERE bu.batch_id = b.id ORDER BY bu.bureau_id) AS bureau_ids, ARRAY(SELECT e.employee_division_id FROM application_batch_excluded_divisions e WHERE e.batch_id = b.id ORDER BY e.employee_division_id) AS excluded_division_ids, (SELECT COUNT(*) FROM applications a WHERE a.batch_id = b.id) AS application_count FROM application_batches b";
 const OVERLAP_MESSAGE: &str =
     "Tanggal batch bentrok dengan batch lain. Pilih rentang tanggal yang tidak tumpang tindih.";
+const DIVISION_EXCLUDED_MESSAGE: &str =
+    "Divisi pada akun Anda dikecualikan dari batch ini. Anda tidak dapat melamar.";
 
 #[derive(Clone, FromRow, Serialize)]
 pub(super) struct BatchRecord {
@@ -17,6 +19,7 @@ pub(super) struct BatchRecord {
     max_applications: Option<i32>,
     department_ids: Vec<i64>,
     bureau_ids: Vec<i64>,
+    excluded_division_ids: Vec<i64>,
     application_count: i64,
 }
 
@@ -32,6 +35,7 @@ struct PublicBatch {
     max_applications: Option<i32>,
     department_ids: Vec<i64>,
     bureau_ids: Vec<i64>,
+    excluded_division_ids: Vec<i64>,
 }
 
 impl From<&BatchRecord> for PublicBatch {
@@ -47,6 +51,7 @@ impl From<&BatchRecord> for PublicBatch {
             max_applications: batch.max_applications,
             department_ids: batch.department_ids.clone(),
             bureau_ids: batch.bureau_ids.clone(),
+            excluded_division_ids: batch.excluded_division_ids.clone(),
         }
     }
 }
@@ -65,6 +70,8 @@ pub(super) struct BatchRequest {
     department_ids: Vec<i64>,
     #[serde(default)]
     bureau_ids: Vec<i64>,
+    #[serde(default)]
+    excluded_division_ids: Option<Vec<i64>>,
 }
 
 struct ValidBatch {
@@ -77,6 +84,7 @@ struct ValidBatch {
     max_applications: Option<i32>,
     department_ids: Vec<i64>,
     bureau_ids: Vec<i64>,
+    excluded_division_ids: Option<Vec<i64>>,
 }
 
 fn validate_application_limit(value: i32) -> Result<i32, ApiError> {
@@ -167,6 +175,11 @@ fn validate_batch(request: BatchRequest) -> Result<ValidBatch, ApiError> {
         department_ids.clear();
         bureau_ids.clear();
     }
+    let excluded_division_ids = request.excluded_division_ids.map(|mut ids| {
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    });
     Ok(ValidBatch {
         name,
         registration_start,
@@ -177,6 +190,7 @@ fn validate_batch(request: BatchRequest) -> Result<ValidBatch, ApiError> {
         max_applications,
         department_ids,
         bureau_ids,
+        excluded_division_ids,
     })
 }
 
@@ -286,6 +300,33 @@ async fn replace_batch_departments(
     Ok(())
 }
 
+async fn replace_batch_exclusions(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    batch_id: i64,
+    division_ids: &[i64],
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM application_batch_excluded_divisions WHERE batch_id = $1")
+        .bind(batch_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(internal_error)?;
+    sqlx::query(
+        "INSERT INTO application_batch_excluded_divisions (batch_id, employee_division_id) SELECT $1, UNNEST($2::BIGINT[])",
+    )
+    .bind(batch_id)
+    .bind(division_ids)
+    .execute(&mut **transaction)
+    .await
+    .map_err(|error| {
+        if is_foreign_key_violation(&error) {
+            ApiError::BadRequest("Ada divisi asal pelamar yang tidak ditemukan.")
+        } else {
+            internal_error(error)
+        }
+    })?;
+    Ok(())
+}
+
 async fn fetch_batches(pool: &PgPool) -> Result<Vec<BatchRecord>, ApiError> {
     sqlx::query_as::<_, BatchRecord>(&format!(
         "{BATCH_SELECT} ORDER BY b.registration_start, b.id"
@@ -314,7 +355,7 @@ pub(super) async fn admin_list_batches(
 
 /// Canonical fingerprint of a batch definition, used to detect a reused idempotency key for a different batch.
 fn batch_fingerprint(batch: &ValidBatch) -> String {
-    let canonical = serde_json::to_vec(&json!({
+    let mut definition = json!({
         "name": batch.name,
         "registration": [batch.registration_start, batch.registration_end],
         "interview": [batch.interview_start, batch.interview_end],
@@ -322,8 +363,15 @@ fn batch_fingerprint(batch: &ValidBatch) -> String {
         "max_applications": batch.max_applications,
         "department_ids": batch.department_ids,
         "bureau_ids": batch.bureau_ids,
-    }))
-    .unwrap_or_default();
+    });
+    if let Some(ids) = batch
+        .excluded_division_ids
+        .as_ref()
+        .filter(|ids| !ids.is_empty())
+    {
+        definition["excluded_division_ids"] = json!(ids);
+    }
+    let canonical = serde_json::to_vec(&definition).unwrap_or_default();
     request_fingerprint(&[&canonical])
 }
 
@@ -372,6 +420,8 @@ pub(super) async fn admin_create_batch(
     };
     replace_batch_departments(&mut transaction, batch_id, &batch.department_ids).await?;
     replace_batch_bureaus(&mut transaction, batch_id, &batch.bureau_ids).await?;
+    let excluded_division_ids = batch.excluded_division_ids.as_deref().unwrap_or_default();
+    replace_batch_exclusions(&mut transaction, batch_id, excluded_division_ids).await?;
     record_admin_audit(
         &mut transaction,
         admin.id,
@@ -386,6 +436,7 @@ pub(super) async fn admin_create_batch(
             "max_applications": batch.max_applications,
             "department_ids": batch.department_ids,
             "bureau_ids": batch.bureau_ids,
+            "excluded_division_ids": excluded_division_ids,
         }),
     )
     .await
@@ -459,6 +510,9 @@ pub(super) async fn admin_update_batch(
     }
     replace_batch_departments(&mut transaction, batch_id, &batch.department_ids).await?;
     replace_batch_bureaus(&mut transaction, batch_id, &batch.bureau_ids).await?;
+    if let Some(ids) = &batch.excluded_division_ids {
+        replace_batch_exclusions(&mut transaction, batch_id, ids).await?;
+    }
     record_admin_audit(
         &mut transaction,
         admin.id,
@@ -473,6 +527,7 @@ pub(super) async fn admin_update_batch(
             "max_applications": batch.max_applications,
             "department_ids": batch.department_ids,
             "bureau_ids": batch.bureau_ids,
+            "excluded_division_ids": batch.excluded_division_ids,
         }),
     )
     .await
@@ -608,16 +663,16 @@ pub(super) async fn public_current_batch(
 /// A target is open when its department was opened as a whole, or its own biro / bengkel was opened.
 /// Jobs without a department can only apply while the batch covers every unit.
 pub(super) async fn registration_batch_for_department(
-    pool: &PgPool,
+    connection: &mut sqlx::PgConnection,
     department_id: Option<i64>,
     bureau_id: Option<i64>,
 ) -> Result<(i64, Option<i32>), ApiError> {
     let (batch_id, all_units, max_applications) = sqlx::query_as::<_, (i64, bool, Option<i32>)>(
         &format!(
-            "SELECT id, all_units, max_applications FROM application_batches WHERE {JAKARTA_TODAY} BETWEEN registration_start AND registration_end"
+            "SELECT id, all_units, max_applications FROM application_batches WHERE {JAKARTA_TODAY} BETWEEN registration_start AND registration_end FOR SHARE"
         ),
     )
-    .fetch_optional(pool)
+    .fetch_optional(&mut *connection)
     .await
     .map_err(internal_error)?
     .ok_or(ApiError::Conflict(
@@ -630,7 +685,7 @@ pub(super) async fn registration_batch_for_department(
         .bind(batch_id)
         .bind(department_id)
         .bind(bureau_id)
-        .fetch_one(pool)
+        .fetch_one(connection)
         .await
         .map_err(internal_error)?;
         if !allowed {
@@ -640,6 +695,25 @@ pub(super) async fn registration_batch_for_department(
         }
     }
     Ok((batch_id, max_applications))
+}
+
+pub(super) async fn ensure_applicant_division_allowed(
+    connection: &mut sqlx::PgConnection,
+    batch_id: i64,
+    applicant_id: i64,
+) -> Result<(), ApiError> {
+    let excluded: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM application_batch_excluded_divisions WHERE batch_id = $1 AND employee_division_id = (SELECT division_id FROM applicants WHERE id = $2 FOR SHARE))",
+    )
+    .bind(batch_id)
+    .bind(applicant_id)
+    .fetch_one(connection)
+    .await
+    .map_err(internal_error)?;
+    if excluded {
+        return Err(ApiError::Conflict(DIVISION_EXCLUDED_MESSAGE));
+    }
+    Ok(())
 }
 
 /// Applications still undecided when their batch's selection and interview period ends count as
@@ -687,6 +761,7 @@ mod tests {
             max_applications: None,
             department_ids: Vec::new(),
             bureau_ids: Vec::new(),
+            excluded_division_ids: Vec::new(),
             application_count: 0,
         }
     }
@@ -702,6 +777,7 @@ mod tests {
             max_applications: None,
             department_ids: Vec::new(),
             bureau_ids: Vec::new(),
+            excluded_division_ids: None,
         }
     }
 
@@ -991,6 +1067,7 @@ mod tests {
             let batch_id = seeded_batch_id(&pool).await;
             let open_unit = department(&pool, "Dept Buka").await;
             let closed_unit = department(&pool, "Dept Tutup").await;
+            let mut connection = pool.acquire().await.unwrap();
 
             place_batch(&pool, batch_id, [-2, 5, 6, 30]).await;
             sqlx::query("UPDATE application_batches SET max_applications = 3 WHERE id = $1")
@@ -998,14 +1075,17 @@ mod tests {
                 .execute(&pool)
                 .await
                 .unwrap();
-            let (found, limit) = registration_batch_for_department(&pool, Some(open_unit), None)
-                .await
-                .unwrap();
+            let (found, limit) =
+                registration_batch_for_department(&mut connection, Some(open_unit), None)
+                    .await
+                    .unwrap();
             assert_eq!((found, limit), (batch_id, Some(3)));
             // Jobs without a department are fine while every unit is open.
-            assert!(registration_batch_for_department(&pool, None, None)
-                .await
-                .is_ok());
+            assert!(
+                registration_batch_for_department(&mut connection, None, None)
+                    .await
+                    .is_ok()
+            );
 
             sqlx::query("UPDATE application_batches SET all_units = FALSE WHERE id = $1")
                 .bind(batch_id)
@@ -1021,37 +1101,89 @@ mod tests {
             .await
             .unwrap();
             assert!(
-                registration_batch_for_department(&pool, Some(open_unit), None)
+                registration_batch_for_department(&mut connection, Some(open_unit), None)
                     .await
                     .is_ok()
             );
             assert!(matches!(
-                registration_batch_for_department(&pool, Some(closed_unit), None).await,
+                registration_batch_for_department(&mut connection, Some(closed_unit), None).await,
                 Err(ApiError::Conflict(_))
             ));
             assert!(matches!(
-                registration_batch_for_department(&pool, None, None).await,
+                registration_batch_for_department(&mut connection, None, None).await,
                 Err(ApiError::Conflict(_))
             ));
 
             // Registration closed (selection period) and not yet open: nothing can be submitted.
             place_batch(&pool, batch_id, [-10, -1, 0, 20]).await;
             assert!(matches!(
-                registration_batch_for_department(&pool, Some(open_unit), None).await,
+                registration_batch_for_department(&mut connection, Some(open_unit), None).await,
                 Err(ApiError::Conflict(_))
             ));
             place_batch(&pool, batch_id, [1, 5, 6, 20]).await;
             assert!(matches!(
-                registration_batch_for_department(&pool, Some(open_unit), None).await,
+                registration_batch_for_department(&mut connection, Some(open_unit), None).await,
                 Err(ApiError::Conflict(_))
             ));
             // The last registration day still counts as open.
             place_batch(&pool, batch_id, [-5, 0, 1, 20]).await;
             assert!(
-                registration_batch_for_department(&pool, Some(open_unit), None)
+                registration_batch_for_department(&mut connection, Some(open_unit), None)
                     .await
                     .is_ok()
             );
+        }
+
+        #[sqlx::test(migrations = "./migrations")]
+        async fn exclusions_use_the_applicant_division_even_with_every_unit_open(pool: PgPool) {
+            let batch_id = seeded_batch_id(&pool).await;
+            place_batch(&pool, batch_id, [-2, 5, 6, 30]).await;
+            let excluded_division: i64 = sqlx::query_scalar(
+                "INSERT INTO employee_divisions (name) VALUES ('Asal Dikecualikan') RETURNING id",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let applicant_id = applicant(&pool, "excluded@example.test").await;
+            sqlx::query("UPDATE applicants SET division_id = $1 WHERE id = $2")
+                .bind(excluded_division)
+                .bind(applicant_id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let other_applicant = applicant(&pool, "eligible@example.test").await;
+            let target = department(&pool, "Tujuan Terbuka").await;
+
+            let mut transaction = pool.begin().await.unwrap();
+            replace_batch_exclusions(&mut transaction, batch_id, &[excluded_division])
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+
+            let mut registration = pool.begin().await.unwrap();
+            let (open_batch, _) =
+                registration_batch_for_department(&mut registration, Some(target), None)
+                    .await
+                    .unwrap();
+            assert_eq!(open_batch, batch_id);
+            assert!(matches!(
+                ensure_applicant_division_allowed(&mut registration, batch_id, applicant_id).await,
+                Err(ApiError::Conflict(DIVISION_EXCLUDED_MESSAGE))
+            ));
+            ensure_applicant_division_allowed(&mut registration, batch_id, other_applicant)
+                .await
+                .unwrap();
+            registration.rollback().await.unwrap();
+
+            let mut transaction = pool.begin().await.unwrap();
+            replace_batch_exclusions(&mut transaction, batch_id, &[])
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+            let mut registration = pool.begin().await.unwrap();
+            ensure_applicant_division_allowed(&mut registration, batch_id, applicant_id)
+                .await
+                .unwrap();
         }
 
         #[sqlx::test(migrations = "./migrations")]
@@ -1059,6 +1191,7 @@ mod tests {
             let batch_id = seeded_batch_id(&pool).await;
             place_batch(&pool, batch_id, [-2, 5, 6, 30]).await;
             let unit = department(&pool, "Dept Biro").await;
+            let mut connection = pool.acquire().await.unwrap();
             let open_bureau: i64 = sqlx::query_scalar(
                 "INSERT INTO bureaus (department_id, name) VALUES ($1, 'Biro Buka') RETURNING id",
             )
@@ -1088,17 +1221,20 @@ mod tests {
             .unwrap();
 
             // Only the chosen biro is open; the department itself and its other biro are not.
-            assert!(
-                registration_batch_for_department(&pool, Some(unit), Some(open_bureau))
-                    .await
-                    .is_ok()
-            );
+            assert!(registration_batch_for_department(
+                &mut connection,
+                Some(unit),
+                Some(open_bureau)
+            )
+            .await
+            .is_ok());
             assert!(matches!(
-                registration_batch_for_department(&pool, Some(unit), Some(closed_bureau)).await,
+                registration_batch_for_department(&mut connection, Some(unit), Some(closed_bureau))
+                    .await,
                 Err(ApiError::Conflict(_))
             ));
             assert!(matches!(
-                registration_batch_for_department(&pool, Some(unit), None).await,
+                registration_batch_for_department(&mut connection, Some(unit), None).await,
                 Err(ApiError::Conflict(_))
             ));
 
@@ -1109,11 +1245,13 @@ mod tests {
                 .execute(&pool)
                 .await
                 .unwrap();
-            assert!(
-                registration_batch_for_department(&pool, Some(unit), Some(closed_bureau))
-                    .await
-                    .is_ok()
-            );
+            assert!(registration_batch_for_department(
+                &mut connection,
+                Some(unit),
+                Some(closed_bureau)
+            )
+            .await
+            .is_ok());
         }
 
         #[sqlx::test(migrations = "./migrations")]

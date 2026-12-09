@@ -468,13 +468,14 @@ pub(super) async fn create_application(
             fields.target_bureau_id,
         )
     };
-    // Applications are only accepted while a batch is open for registration, and only for the work
-    // units that batch activates.
-    let (batch_id, max_applications) =
-        registration_batch_for_department(&state.pool, target_department_id, target_bureau_id)
-            .await?;
-
+    // Hold the batch lock through insertion so schedule, targets and exclusions cannot change
+    // between the eligibility check and the submission.
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    let (batch_id, max_applications) =
+        registration_batch_for_department(&mut transaction, target_department_id, target_bureau_id)
+            .await?;
+    ensure_applicant_division_allowed(&mut transaction, batch_id, applicant_id).await?;
+
     // Idempotency: a retry or double click with the same key replays the first response. A concurrent
     // duplicate waits here for the first transaction to commit, so the work below runs once.
     let idempotency_scope = format!("application:{applicant_id}");

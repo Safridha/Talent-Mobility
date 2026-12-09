@@ -181,7 +181,13 @@ export default function App() {
     } else if (profile.role !== 'admin' && session) {
       const updatedSession = {
         ...session,
-        applicant: { ...session.applicant, name: profile.name, email: profile.email },
+        applicant: {
+          ...session.applicant,
+          name: profile.name,
+          email: profile.email,
+          division_id: profile.division_id,
+          division_name: profile.division_name,
+        },
       }
       localStorage.setItem(APPLICANT_SESSION_KEY, JSON.stringify(updatedSession))
       setSession(updatedSession)

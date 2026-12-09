@@ -20,6 +20,7 @@ const EMPTY_FORM = {
   max_applications: '',
   department_ids: [],
   bureau_ids: [],
+  excluded_division_ids: [],
 }
 
 // Returns a message when the dates are invalid or collide with another batch, otherwise ''.
@@ -248,6 +249,11 @@ export default function BatchManager() {
   const deleteKey = useRef('')
   const batchesQuery = useQuery({ queryKey: queryKeys.adminBatches, queryFn: () => apiRequest('/admin/batches') })
   const organizationQuery = useQuery({ queryKey: queryKeys.adminOrganization, queryFn: () => apiRequest('/admin/organization') })
+  const employeeMasterQuery = useQuery({
+    queryKey: queryKeys.adminEmployeeMaster,
+    queryFn: () => apiRequest('/admin/employee-master'),
+    enabled: Boolean(form),
+  })
   const batches = useMemo(() => batchesQuery.data?.data ?? [], [batchesQuery.data])
   const today = batchesQuery.data?.today ?? ''
   const rules = useMemo(() => (form ? dateRules(form, batches.filter((batch) => batch.id !== editingId)) : null), [batches, editingId, form])
@@ -308,6 +314,7 @@ export default function BatchManager() {
       max_applications: batch.max_applications === null ? '' : String(batch.max_applications),
       department_ids: batch.department_ids,
       bureau_ids: batch.bureau_ids ?? [],
+      excluded_division_ids: batch.excluded_division_ids ?? [],
     })
     setUnitQuery('')
   }
@@ -321,6 +328,14 @@ export default function BatchManager() {
   }
   function setUnits(patch) {
     setForm((current) => ({ ...current, ...patch }))
+  }
+  function setDivisionExcluded(id, excluded) {
+    setForm((current) => ({
+      ...current,
+      excluded_division_ids: excluded
+        ? [...current.excluded_division_ids, id]
+        : current.excluded_division_ids.filter((divisionId) => divisionId !== id),
+    }))
   }
   async function submit(event) {
     event.preventDefault()
@@ -384,7 +399,12 @@ export default function BatchManager() {
                         </td>
                         <td>{formatBatchRange(batch.registration_start, batch.registration_end)}</td>
                         <td>{formatBatchRange(batch.interview_start, batch.interview_end)}</td>
-                        <td>{describeUnits(batch)}</td>
+                        <td>
+                          {describeUnits(batch)}
+                          {Boolean(batch.excluded_division_ids?.length) && (
+                            <span className="admin-table-subtext">{batch.excluded_division_ids.length} divisi asal dikecualikan</span>
+                          )}
+                        </td>
                         <td>{batch.max_applications === null ? 'Tidak dibatasi' : `${batch.max_applications} lamaran`}</td>
                         <td>{batch.application_count}</td>
                         <td className="admin-row-actions">
@@ -445,6 +465,30 @@ export default function BatchManager() {
                     </label>
                     <p className="batch-hint">Dihitung dari semua lamaran pelamar di batch ini, termasuk yang ditolak. Lamaran yang belum ditindaklanjuti sampai seleksi &amp; wawancara berakhir otomatis dianggap ditolak.</p>
                   </section>
+                  <fieldset aria-describedby="batch-exclusions-hint" className="batch-card batch-exclusions">
+                    <legend>Divisi asal yang dikecualikan</legend>
+                    <p className="batch-hint" id="batch-exclusions-hint">Pelamar dari divisi yang dicentang tidak bisa melamar ke unit mana pun dalam batch ini.</p>
+                    {employeeMasterQuery.isPending ? (
+                      <p className="batch-hint">Memuat divisi asal pelamar...</p>
+                    ) : employeeMasterQuery.isError ? (
+                      <p className="admin-alert error" role="alert">{employeeMasterQuery.error.message}</p>
+                    ) : employeeMasterQuery.data.divisions.length ? (
+                      <div className="batch-exclusion-options">
+                        {employeeMasterQuery.data.divisions.map((division) => (
+                          <label key={division.id}>
+                            <input
+                              checked={form.excluded_division_ids.includes(division.id)}
+                              onChange={(event) => setDivisionExcluded(division.id, event.target.checked)}
+                              type="checkbox"
+                            />
+                            <span>{division.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="batch-hint">Belum ada divisi di master data karyawan.</p>
+                    )}
+                  </fieldset>
                 </div>
                 <section className="batch-card batch-units-card">
                   <div className="batch-units-head">

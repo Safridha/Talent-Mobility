@@ -5,6 +5,7 @@ export const queryKeys = {
   adminApplications: ['admin', 'applications'],
   adminNotifications: ['admin', 'notifications'],
   adminOrganization: ['admin', 'organization'],
+  adminEmployeeMaster: ['admin', 'employee-master'],
   adminBatches: ['admin', 'batches'],
   publicBatch: ['public', 'batch'],
   publicTheme: ['public', 'theme'],

@@ -23,9 +23,10 @@ export function AccountSettingsPage({
   const [email, setEmail] = useState(session.user.email || '')
   const [employeeNumber, setEmployeeNumber] = useState(session.user.employee_number || '')
   const isApplicant = session.role === 'applicant'
-  const [master, setMaster] = useState({ divisions: [], departments: [], bureaus: [] })
+  const [master, setMaster] = useState({ departments: [], bureaus: [] })
   const [masterError, setMasterError] = useState('')
   const [divisionId, setDivisionId] = useState('')
+  const [divisionName, setDivisionName] = useState('')
   const [departmentId, setDepartmentId] = useState('')
   const [bureauId, setBureauId] = useState('')
   const [positionTitle, setPositionTitle] = useState('')
@@ -48,6 +49,7 @@ export function AccountSettingsPage({
 
   function applyEmployeeProfile(profile) {
     setDivisionId(profile.division_id ? String(profile.division_id) : '')
+    setDivisionName(profile.division_name || '')
     setDepartmentId(profile.department_id ? String(profile.department_id) : '')
     setBureauId(profile.bureau_id ? String(profile.bureau_id) : '')
     setPositionTitle(profile.position_title || '')
@@ -282,17 +284,10 @@ export function AccountSettingsPage({
               {isApplicant && (
                 <>
                   <label>Divisi
-                    {masterError && <span className="account-settings-hint error" role="alert">{masterError}</span>}
-                    {!masterError && master.divisions.length === 0 && (
-                      <span className="account-settings-hint">Master data divisi belum tersedia. Hubungi administrator.</span>
-                    )}
-                    <SearchableSelect
-                      onChange={(value) => { setDivisionId(value); setDepartmentId(''); setBureauId('') }}
-                      options={[{ value: '', label: 'Belum diisi' }, ...master.divisions.map((item) => ({ value: String(item.id), label: item.name }))]}
-                      placeholder="Pilih divisi"
-                      value={divisionId}
-                    />
+                    <input readOnly value={divisionName || 'Belum ditetapkan'} />
+                    <span className="account-settings-hint">Hubungi admin untuk memperbarui divisi pada akun Anda.</span>
                   </label>
+                  {masterError && <span className="account-settings-hint error" role="alert">{masterError}</span>}
                   {divisionId && (
                     <label>Departemen (Unit Kerja)
                       <SearchableSelect
