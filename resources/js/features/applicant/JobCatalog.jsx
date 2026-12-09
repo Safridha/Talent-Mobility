@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../query/queryKeys'
 import ApplicationForm from './ApplicationForm'
 import JobCardSkeletons from '../../components/JobCardSkeletons'
-import { ArrowLeft, Bell, Building2, CheckCheck, ChevronLeft, ChevronRight, Eye, FileText, LockKeyhole, LogIn, Megaphone, RotateCcw, Search, Users, Wrench, X } from 'lucide-react'
+import { ArrowLeft, Bell, Building2, CheckCheck, ChevronLeft, ChevronRight, Eye, EyeOff, FileText, LockKeyhole, LogIn, Megaphone, RotateCcw, Search, ShieldX, Users, Wrench, X } from 'lucide-react'
 import { apiRequest, apiUpload } from '../../api'
 import Brand from '../../components/Brand'
 import ModalBackdrop from '../../components/ModalBackdrop'
@@ -65,6 +65,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
   const [departmentId, setDepartmentId] = useState('')
   const [unitTarget, setUnitTarget] = useState('')
   const [targetPage, setTargetPage] = useState(1)
+  const [showExcludedUnits, setShowExcludedUnits] = useState(false)
   const resultsRef = useRef(null)
   const [selectedApplicationId, setSelectedApplicationId] = useState(null)
   const [selectedDirectTarget, setSelectedDirectTarget] = useState(null)
@@ -548,29 +549,62 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
               </div>
             </section>
 
-            <BatchBanner data={batchData} />
+            <BatchBanner data={batchData} isDivisionExcluded={isDivisionExcluded} />
 
-            <h2 className="public-vacancies-heading">Semua Lowongan</h2>
-            {isDivisionExcluded && (
-              <div className="division-exclusion-notice" role="status">
-                <span className="division-exclusion-icon"><LockKeyhole aria-hidden="true" size={19} /></span>
-                <div>
-                  <h3>Anda tidak dapat melamar di {listingBatch.name}</h3>
+            {isDivisionExcluded ? (
+              <section aria-label="Status pengecualian divisi" className="division-exclusion-gate" role="status">
+                <span aria-hidden="true" className="division-exclusion-gate-icon">
+                  <ShieldX size={26} />
+                </span>
+                <div className="division-exclusion-gate-copy">
+                  <span className="division-exclusion-gate-badge">
+                    {session.applicant.division_name
+                      ? `${session.applicant.division_name} - Dikecualikan dari ${listingBatch.name}`
+                      : `Dikecualikan dari ${listingBatch.name}`}
+                  </span>
+                  <h2>Divisi Anda Tidak Termasuk Sasaran Batch Ini</h2>
                   <p>
                     {session.applicant.division_name
-                      ? <><strong>{session.applicant.division_name}</strong>, divisi yang tercatat pada akun Anda, dikecualikan dari batch ini.</>
-                      : 'Divisi yang tercatat pada akun Anda dikecualikan dari batch ini.'}
-                    {' '}Anda tetap bisa melihat detail semua lowongan.
+                      ? <>Akun pelamar dari <strong>{session.applicant.division_name}</strong> belum dapat mengajukan lamaran pada <strong>{listingBatch.name}</strong>.</>
+                      : <>Divisi yang tercatat pada akun Anda belum dapat mengajukan lamaran pada <strong>{listingBatch.name}</strong>.</>}
+                    {' '}Jika Anda ingin melihat informasi unit tujuan, buka daftar unit dalam mode baca.
                   </p>
                 </div>
-              </div>
+                <div className="division-exclusion-gate-actions">
+                  <button
+                    aria-expanded={showExcludedUnits}
+                    className="division-exclusion-toggle"
+                    onClick={() => setShowExcludedUnits((open) => !open)}
+                    type="button"
+                  >
+                    {showExcludedUnits
+                      ? <><EyeOff aria-hidden="true" size={15} /> Sembunyikan Daftar Unit</>
+                      : <><Eye aria-hidden="true" size={15} /> Tetap Lihat Daftar Unit (Mode Baca)</>}
+                  </button>
+                  {isAuthenticated && (
+                    <button
+                      className="division-exclusion-history"
+                      onClick={() => navigate('lamaran')}
+                      type="button"
+                    >
+                      <FileText aria-hidden="true" size={15} /> Lihat Riwayat Lamaran Saya
+                    </button>
+                  )}
+                </div>
+              </section>
+            ) : (
+              <h2 className="public-vacancies-heading">Semua Lowongan</h2>
             )}
 
+            {(!isDivisionExcluded || showExcludedUnits) && (
+            <>
             <section aria-label="Pilih tujuan lamaran langsung" className="direct-application-picker">
               <header className="direct-application-picker-heading">
                 <div>
-                  <span className="direct-application-picker-kicker">TUJUAN LAMARAN</span>
-                  <h2>Pilih unit tujuan</h2>
+                  <span className="direct-application-picker-kicker">
+                    {isDivisionExcluded ? 'MODE BACA - PENGAJUAN DINONAKTIFKAN' : 'TUJUAN LAMARAN'}
+                  </span>
+                  <h2>{isDivisionExcluded ? 'Filter unit tujuan' : 'Pilih unit tujuan'}</h2>
                   <p>Pilih Divisi dan Departemen. Biro atau Bengkel dapat dipilih jika ingin tujuan yang lebih spesifik.</p>
                 </div>
                 <button
@@ -677,24 +711,39 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                           {target.description || `Ajukan lamaran untuk ${target.target_level === 'department' ? 'seluruh departemen ini' : 'unit ini'}.`}
                         </p>
                         <div className="card-footer">
-                          <button
-                            className="detail-button"
-                            onClick={() => setSelectedDirectTarget(target)}
-                            type="button"
-                          >
-                            <Eye size={15} /> Lihat detail
-                          </button>
-                          <button
-                            className={`apply-button${isDivisionExcluded ? ' division-exclusion-action' : ''}`}
-                            disabled={isDivisionExcluded || hasApplied || !unitOpen || isApplyLimitReached || Boolean(applyingJobId)}
-                            title={!isDivisionExcluded && !unitOpen ? (isRegistrationOpen ? 'Unit ini tidak dibuka pada batch yang sedang berlangsung' : 'Pendaftaran belum dibuka atau sudah ditutup') : undefined}
-                            onClick={() => handleDirectApply(target)}
-                            type="button"
-                          >
-                            {isDivisionExcluded
-                              ? <><LockKeyhole aria-hidden="true" size={14} /> Tidak dapat melamar</>
-                              : isApplying ? 'Mengirim...' : hasApplied ? 'Sudah melamar' : !unitOpen ? (isRegistrationOpen ? 'Tidak dibuka' : 'Pendaftaran ditutup') : isApplyLimitReached ? 'Batas habis' : 'Apply'}
-                          </button>
+                          {isDivisionExcluded ? (
+                            <>
+                              <span className="division-exclusion-readonly">
+                                <LockKeyhole aria-hidden="true" size={14} /> Hanya lihat
+                              </span>
+                              <button
+                                className="detail-button"
+                                onClick={() => setSelectedDirectTarget(target)}
+                                type="button"
+                              >
+                                <Eye size={15} /> Lihat detail
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                className="detail-button"
+                                onClick={() => setSelectedDirectTarget(target)}
+                                type="button"
+                              >
+                                <Eye size={15} /> Lihat detail
+                              </button>
+                              <button
+                                className="apply-button"
+                                disabled={hasApplied || !unitOpen || isApplyLimitReached || Boolean(applyingJobId)}
+                                title={!unitOpen ? (isRegistrationOpen ? 'Unit ini tidak dibuka pada batch yang sedang berlangsung' : 'Pendaftaran belum dibuka atau sudah ditutup') : undefined}
+                                onClick={() => handleDirectApply(target)}
+                                type="button"
+                              >
+                                {isApplying ? 'Mengirim...' : hasApplied ? 'Sudah melamar' : !unitOpen ? (isRegistrationOpen ? 'Tidak dibuka' : 'Pendaftaran ditutup') : isApplyLimitReached ? 'Batas habis' : 'Apply'}
+                              </button>
+                            </>
+                          )}
                         </div>
                       </article>
                     )
@@ -738,6 +787,8 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                 <h2>Tidak ada unit yang sesuai</h2>
                 <p>Periksa kembali pilihan Divisi, Departemen, atau Biro/Bengkel yang tersedia.</p>
               </section>
+            )}
+            </>
             )}
           </>
         ) : activeTab === 'applications' && session ? (
