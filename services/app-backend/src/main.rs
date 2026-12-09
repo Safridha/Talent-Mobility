@@ -2662,6 +2662,12 @@ mod tests {
             Err(ApiError::Forbidden)
         ));
 
+        let audit_employee_division_id: i64 = sqlx::query_scalar(
+            "INSERT INTO employee_divisions (name) VALUES ('Audit Employee Division') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
         let initial_applicant_password = default_applicant_password();
         let _ = admin_create_account(
             State(state.clone()),
@@ -2671,6 +2677,7 @@ mod tests {
                 email: Some("applicant@example.com".to_owned()),
                 profile: ApplicantProfileInput {
                     employee_number: Some("900001".to_owned()),
+                    division_id: Some(audit_employee_division_id),
                     ..Default::default()
                 },
             }),
@@ -4176,9 +4183,16 @@ mod tests {
                 .unwrap(),
             );
         }
-        let applicant_id: i64 = sqlx::query_scalar(
-            "INSERT INTO applicants (name, email, password_hash) VALUES ('Pelamar', 'batch@example.test', 'hash') RETURNING id",
+        let employee_division_id: i64 = sqlx::query_scalar(
+            "INSERT INTO employee_divisions (name) VALUES ('Batch Employee Division') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id",
         )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let applicant_id: i64 = sqlx::query_scalar(
+            "INSERT INTO applicants (name, email, password_hash, division_id) VALUES ('Pelamar', 'batch@example.test', 'hash', $1) RETURNING id",
+        )
+        .bind(employee_division_id)
         .fetch_one(&pool)
         .await
         .unwrap();

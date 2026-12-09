@@ -425,34 +425,23 @@ fn truncate_chars(text: &str, max: usize) -> String {
 }
 
 /// Syncs `origin_division` and `origin_unit` with the applicant's admin-managed profile.
-/// When the profile has a division, division and department always come from the profile (so
-/// admin updates take effect immediately and applicants cannot override them); an optional manual
-/// bureau is still allowed when the profile has no stored bureau. Positions without a department
-/// may leave `origin_unit` empty.
+/// Applicants must have a division assigned by an admin before applying; division and department
+/// always come from the profile, while an optional manual bureau is allowed when no bureau is
+/// stored in the profile. Positions without a department may leave `origin_unit` empty.
 fn resolve_origin_from_profile(
     profile_division: Option<&str>,
     profile_department: Option<&str>,
     profile_bureau: Option<&str>,
-    submitted_division: &str,
     submitted_unit: &str,
 ) -> Result<(String, String), ApiError> {
-    let submitted_division = submitted_division.trim();
     let submitted_unit = submitted_unit.trim();
     let Some(division) = profile_division
         .map(str::trim)
         .filter(|value| !value.is_empty())
     else {
-        if submitted_division.is_empty() || submitted_division.chars().count() > 160 {
-            return Err(ApiError::BadRequest(
-                "Divisi asal wajib diisi dan maksimal 160 karakter.",
-            ));
-        }
-        if submitted_unit.is_empty() || submitted_unit.chars().count() > 160 {
-            return Err(ApiError::BadRequest(
-                "Departemen atau unit asal wajib diisi dan maksimal 160 karakter.",
-            ));
-        }
-        return Ok((submitted_division.to_owned(), submitted_unit.to_owned()));
+        return Err(ApiError::BadRequest(
+            "Divisi pada akun Anda belum ditetapkan. Hubungi admin untuk menetapkan divisi terlebih dahulu sebelum melamar.",
+        ));
     };
 
     let division = truncate_chars(division, 160);
@@ -500,7 +489,6 @@ async fn sync_origin_from_applicant_profile(
         profile.0.as_deref(),
         profile.1.as_deref(),
         profile.2.as_deref(),
-        &fields.origin_division,
         &fields.origin_unit,
     )?;
     fields.origin_division = origin_division;
@@ -682,12 +670,12 @@ pub(super) async fn create_application(
 #[cfg(test)]
 mod tests {
     use super::resolve_origin_from_profile;
+    use crate::ApiError;
 
     #[test]
     fn profile_division_without_department_allows_empty_or_manual_bureau() {
         let (div, unit) =
-            resolve_origin_from_profile(Some("Divisi Kapal Niaga"), None, None, "Divisi Palsu", "")
-                .unwrap();
+            resolve_origin_from_profile(Some("Divisi Kapal Niaga"), None, None, "").unwrap();
         assert_eq!(div, "Divisi Kapal Niaga");
         assert_eq!(unit, "");
 
@@ -695,7 +683,6 @@ mod tests {
             Some("Divisi Kapal Niaga"),
             None,
             None,
-            "Divisi Palsu",
             "Sekretariat Divisi",
         )
         .unwrap();
@@ -709,7 +696,6 @@ mod tests {
             Some("Divisi Kapal Niaga"),
             Some("Departemen Produksi"),
             Some("Biro Perencanaan"),
-            "Divisi Palsu",
             "Departemen Palsu / Biro Palsu",
         )
         .unwrap();
@@ -720,7 +706,6 @@ mod tests {
             Some("Divisi Kapal Niaga"),
             Some("Departemen Produksi"),
             None,
-            "Divisi Palsu",
             "Departemen Produksi / Biro Manual",
         )
         .unwrap();
@@ -731,7 +716,6 @@ mod tests {
             Some("Divisi Kapal Niaga"),
             Some("Departemen Produksi"),
             None,
-            "Divisi Palsu",
             "Departemen Palsu / Biro Manual",
         )
         .unwrap();
@@ -740,14 +724,14 @@ mod tests {
     }
 
     #[test]
-    fn missing_profile_division_falls_back_to_submitted_origin() {
-        let (div, unit) =
-            resolve_origin_from_profile(None, None, None, "Divisi Asal", "Departemen Asal")
-                .unwrap();
-        assert_eq!(div, "Divisi Asal");
-        assert_eq!(unit, "Departemen Asal");
-
-        assert!(resolve_origin_from_profile(None, None, None, "", "Unit").is_err());
-        assert!(resolve_origin_from_profile(None, None, None, "Divisi", "").is_err());
+    fn missing_profile_division_is_rejected() {
+        assert!(matches!(
+            resolve_origin_from_profile(None, None, None, "Departemen Asal"),
+            Err(ApiError::BadRequest(message)) if message.contains("Hubungi admin")
+        ));
+        assert!(matches!(
+            resolve_origin_from_profile(Some("   "), None, None, ""),
+            Err(ApiError::BadRequest(message)) if message.contains("Hubungi admin")
+        ));
     }
 }

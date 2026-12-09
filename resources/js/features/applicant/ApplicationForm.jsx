@@ -9,12 +9,12 @@ import { getJobTargetLabels } from './jobTargetLabels'
 
 const MAX_APPLICATION_FILE_BYTES = 5 * 1024 * 1024
 const MAX_APPLICATION_DOCUMENTS = 5
+const MISSING_DIVISION_MESSAGE = 'Divisi pada akun Anda belum ditetapkan. Hubungi admin untuk menetapkan divisi terlebih dahulu sebelum melamar.'
 
-export default function ApplicationForm({ job, directTarget, session, organization, isSubmitting, uploadProgress, onClose, onEditProfile, onSubmit }) {
+export default function ApplicationForm({ job, directTarget, session, isSubmitting, uploadProgress, onClose, onEditProfile, onSubmit }) {
   const [form, setForm] = useState({
     employee_number: '',
     applicant_full_name: session.applicant.name,
-    origin_division: '',
     education_level: '',
     study_field: '',
     motivation: '',
@@ -29,8 +29,6 @@ export default function ApplicationForm({ job, directTarget, session, organizati
   const [bureauMode, setBureauMode] = useState('none') // none | master | manual
   const [profileBureauId, setProfileBureauId] = useState('')
   const [manualBureau, setManualBureau] = useState('')
-  const [originDepartmentId, setOriginDepartmentId] = useState('')
-  const [originBureauId, setOriginBureauId] = useState('')
   const [supportingFiles, setSupportingFiles] = useState([])
   const [error, setError] = useState('')
 
@@ -49,9 +47,6 @@ export default function ApplicationForm({ job, directTarget, session, organizati
   const hasDivision = Boolean(profile?.division_name)
   const hasDepartment = Boolean(profile?.department_name)
   const hasEducation = Boolean(profile?.last_education)
-  // Divisi & Departemen diatur oleh admin; sebagian posisi memang tidak memiliki departemen.
-  // Hanya tampilkan input asal di formulir bila profil belum memiliki divisi sama sekali.
-  const needsOrigin = Boolean(profile) && !hasDivision
   const departmentBureaus = hasDepartment
     ? (bureauMaster?.bureaus ?? []).filter(
         (bureau) => String(bureau.department_id) === String(profile?.department_id),
@@ -74,32 +69,7 @@ export default function ApplicationForm({ job, directTarget, session, organizati
   function updateField(event) {
     const { name, value } = event.target
     setForm((current) => ({ ...current, [name]: value }))
-    if (name === 'origin_division') {
-      setOriginDepartmentId('')
-      setOriginBureauId('')
-    }
   }
-
-  const selectedOriginDivision = organization.divisions.find(
-    (division) => division.name === form.origin_division,
-  )
-  const originDepartments = organization.departments.filter(
-    (department) => String(department.division_id) === String(selectedOriginDivision?.id),
-  )
-  const selectedOriginDepartment = originDepartments.find(
-    (department) => String(department.id) === originDepartmentId,
-  )
-  const originBureaus = organization.bureaus.filter(
-    (bureau) => String(bureau.department_id) === originDepartmentId,
-  )
-  const selectedOriginBureau = originBureaus.find(
-    (bureau) => String(bureau.id) === originBureauId,
-  )
-  const selectedOriginUnit = originDepartmentId === 'secretariat'
-    ? selectedOriginDivision?.secretariat_name
-    : selectedOriginDepartment && selectedOriginBureau
-      ? `${selectedOriginDepartment.name} / ${selectedOriginBureau.name}`
-      : selectedOriginDepartment?.name
 
   function updateFiles(event) {
     const files = Array.from(event.target.files ?? [])
@@ -124,8 +94,8 @@ export default function ApplicationForm({ job, directTarget, session, organizati
     event.preventDefault()
     setError('')
     if (!profile || !bureauMaster) return
-    if (needsOrigin && !selectedOriginUnit) {
-      setError('Pilih departemen atau unit asal dari data master organisasi.')
+    if (!hasDivision) {
+      setError(MISSING_DIVISION_MESSAGE)
       return
     }
     const body = new FormData()
@@ -137,7 +107,7 @@ export default function ApplicationForm({ job, directTarget, session, organizati
     }
     body.set('employee_number', hasNip ? profile.employee_number : form.employee_number)
     body.set('applicant_full_name', profile.name || form.applicant_full_name)
-    body.set('origin_division', needsOrigin ? form.origin_division : profile.division_name)
+    body.set('origin_division', profile.division_name)
     if (showBureauForm && bureauMode === 'master' && !profileBureauId) {
       setError('Pilih biro / bengkel dari daftar, atau pilih opsi lain.')
       return
@@ -150,7 +120,7 @@ export default function ApplicationForm({ job, directTarget, session, organizati
       .filter(Boolean)
       .join(' / ')
       .slice(0, 160)
-    body.set('origin_unit', needsOrigin ? selectedOriginUnit : profileUnit)
+    body.set('origin_unit', profileUnit)
     body.set('education_level', hasEducation ? toApplicationEducation(profile.last_education) : form.education_level)
     body.set('study_field', form.study_field)
     body.set('motivation', form.motivation)
@@ -228,7 +198,10 @@ export default function ApplicationForm({ job, directTarget, session, organizati
                 <dl>
                   <div><dt>Nama</dt><dd>{profile.name}</dd></div>
                   {hasNip && <div><dt>NIP</dt><dd>{profile.employee_number}</dd></div>}
-                  {hasDivision && <div><dt>Divisi</dt><dd>{profile.division_name}</dd></div>}
+                  <div>
+                    <dt>Divisi</dt>
+                    <dd>{profile.division_name || <span className="application-summary-empty">Belum ditetapkan</span>}</dd>
+                  </div>
                   {hasDepartment && <div><dt>Departemen</dt><dd>{profile.department_name}</dd></div>}
                   {(hasDepartment || profile.bureau_name) && (
                     <div>
@@ -239,12 +212,15 @@ export default function ApplicationForm({ job, directTarget, session, organizati
                   {profile.position_title && <div><dt>Jabatan</dt><dd>{profile.position_title}</dd></div>}
                   {hasEducation && <div><dt>Pendidikan</dt><dd>{profile.last_education}</dd></div>}
                 </dl>
-                {(!hasNip || needsOrigin || !hasEducation) && (
+                {hasDivision && (!hasNip || !hasEducation) && (
                   <p>Lengkapi data yang belum ada di profil pada formulir di bawah.</p>
                 )}
               </section>
             )}
-            {profile && bureauMaster && (
+            {profile && bureauMaster && !hasDivision && (
+              <p className="login-error" role="alert">{MISSING_DIVISION_MESSAGE}</p>
+            )}
+            {profile && bureauMaster && hasDivision && (
             <div className="application-form-grid">
               {!hasNip && (
               <label htmlFor="application-employee-number">
@@ -253,64 +229,6 @@ export default function ApplicationForm({ job, directTarget, session, organizati
               </label>
               )}
 
-              {needsOrigin && (
-                <>
-              <label htmlFor="application-origin-division">
-                <span className="application-form-label">Divisi Asal Saat Ini <em>*</em></span>
-                <SearchableSelect
-                  disabled={!organization.divisions.length}
-                  id="application-origin-division"
-                  name="origin_division"
-                  onChange={(value) => {
-                    setForm((current) => ({ ...current, origin_division: value }))
-                    setOriginDepartmentId('')
-                    setOriginBureauId('')
-                  }}
-                  options={organization.divisions.map((division) => ({ value: division.name, label: division.name }))}
-                  placeholder="Pilih divisi asal"
-                  required
-                  value={form.origin_division}
-                />
-              </label>
-              <label htmlFor="application-origin-department">
-                <span className="application-form-label">Departemen / Sekretariat Asal <em>*</em></span>
-                <SearchableSelect
-                  disabled={!selectedOriginDivision}
-                  id="application-origin-department"
-                  onChange={(value) => {
-                    setOriginDepartmentId(value)
-                    setOriginBureauId('')
-                  }}
-                  options={[
-                    ...(selectedOriginDivision?.secretariat_name
-                      ? [{ value: 'secretariat', label: `Sekretariat - ${selectedOriginDivision.secretariat_name}` }]
-                      : []),
-                    ...originDepartments.map((department) => ({ value: String(department.id), label: department.name })),
-                  ]}
-                  placeholder="Pilih departemen / sekretariat"
-                  required
-                  value={originDepartmentId}
-                />
-              </label>
-              <label htmlFor="application-origin-bureau">
-                <span className="application-form-label">Biro / Bengkel Asal (opsional)</span>
-                <SearchableSelect
-                  disabled={!selectedOriginDepartment}
-                  id="application-origin-bureau"
-                  onChange={setOriginBureauId}
-                  options={[
-                    { value: '', label: 'Tidak ada / tingkat departemen' },
-                    ...originBureaus.map((bureau) => ({
-                      value: String(bureau.id),
-                      label: `${bureau.unit_type === 'bengkel' ? 'Bengkel' : 'Biro'} - ${bureau.name}`,
-                    })),
-                  ]}
-                  placeholder="Tidak ada / tingkat departemen"
-                  value={originBureauId}
-                />
-              </label>
-                </>
-              )}
               {showBureauForm && (
                 <fieldset className="application-form-wide application-bureau-field">
                   <legend className="application-form-label">Biro / Bengkel Asal <small>(opsional)</small></legend>
@@ -418,7 +336,7 @@ export default function ApplicationForm({ job, directTarget, session, organizati
           )}
           <footer className="application-form-footer">
             <button className="application-form-cancel" onClick={onClose} type="button">Batal</button>
-            <button className="apply-button" disabled={isSubmitting || !profile || !bureauMaster} type="submit">
+            <button className="apply-button" disabled={isSubmitting || !profile || !bureauMaster || !hasDivision} type="submit">
               {isSubmitting
                 ? (uploadProgress === null || uploadProgress === undefined
                   ? 'Mengirim...'

@@ -143,10 +143,11 @@ dept_c = int(sql(f"INSERT INTO departments (division_id, name) VALUES ({div}, 'D
 bur1 = int(sql(f"INSERT INTO bureaus (department_id, name, unit_type) VALUES ({dept_c}, 'Biro Satu', 'biro') RETURNING id"))
 bur2 = int(sql(f"INSERT INTO bureaus (department_id, name, unit_type) VALUES ({dept_c}, 'Bengkel Dua', 'bengkel') RETURNING id"))
 
+emp_div = int(sql("INSERT INTO employee_divisions (name) VALUES ('Divisi Asal Uji') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id"))
 applicants = {}
 for index in range(1, 5):
     nip = f'9000{index}'
-    status, body = admin.call('POST', '/api/admin/accounts', {'name': f'Pelamar Uji {index}', 'employee_number': nip})
+    status, body = admin.call('POST', '/api/admin/accounts', {'name': f'Pelamar Uji {index}', 'employee_number': nip, 'division_id': emp_div})
     assert status in (200, 201), (status, body)
     sql(f"UPDATE applicants SET must_change_password = FALSE WHERE employee_number = '{nip}'")
     client = Client()

@@ -878,7 +878,6 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
           isSubmitting={applyingJobId === pendingDirectTarget.key}
           uploadProgress={uploadProgress}
           job={null}
-          organization={organization}
           onClose={() => { setApplicationFormOpen(false); setPendingDirectTarget(null) }}
           onEditProfile={() => { setApplicationFormOpen(false); setPendingDirectTarget(null); navigateAccountSection('profile') }}
           onSubmit={handleApplicationSubmit}
