@@ -47,17 +47,19 @@ export default function ApplicationForm({ job, directTarget, session, organizati
 
   const hasNip = Boolean(profile?.employee_number)
   const hasDivision = Boolean(profile?.division_name)
-  const hasUnit = Boolean(profile?.department_name)
+  const hasDepartment = Boolean(profile?.department_name)
   const hasEducation = Boolean(profile?.last_education)
-  const needsOrigin = !hasDivision || !hasUnit
-  // Biro/Bengkel comes from the roster master data. If the department has any and the profile has none yet,
-  // it must be picked here (and is saved to the profile).
-  const departmentBureaus = (bureauMaster?.bureaus ?? []).filter(
-    (bureau) => String(bureau.department_id) === String(profile?.department_id),
-  )
-  // Biro/Bengkel is optional. If the profile already has one it is summarised; otherwise the applicant may
-  // skip it, pick one from the master data (saved to the profile) or type one manually (this application only).
-  const showBureauForm = Boolean(profile) && !needsOrigin && !profile.bureau_id
+  // Divisi & Departemen diatur oleh admin; sebagian posisi memang tidak memiliki departemen.
+  // Hanya tampilkan input asal di formulir bila profil belum memiliki divisi sama sekali.
+  const needsOrigin = Boolean(profile) && !hasDivision
+  const departmentBureaus = hasDepartment
+    ? (bureauMaster?.bureaus ?? []).filter(
+        (bureau) => String(bureau.department_id) === String(profile?.department_id),
+      )
+    : []
+  // Biro/Bengkel selalu opsional dengan 3 pilihan (tidak ada, pilih dari daftar, tulis manual)
+  // selama profil sudah memiliki divisi dan belum memiliki biro/bengkel tersimpan.
+  const showBureauForm = Boolean(profile) && hasDivision && !profile.bureau_id
   const chosenMasterBureau = departmentBureaus.find((bureau) => String(bureau.id) === profileBureauId)
   const selectedProfileBureau = profile?.bureau_id
     ? profile.bureau_name
@@ -144,9 +146,10 @@ export default function ApplicationForm({ job, directTarget, session, organizati
       setError('Tulis nama biro / bengkel, atau pilih "Tidak ada".')
       return
     }
-    const profileUnit = selectedProfileBureau
-      ? `${profile.department_name} / ${selectedProfileBureau}`.slice(0, 160)
-      : profile.department_name
+    const profileUnit = [profile.department_name, selectedProfileBureau]
+      .filter(Boolean)
+      .join(' / ')
+      .slice(0, 160)
     body.set('origin_unit', needsOrigin ? selectedOriginUnit : profileUnit)
     body.set('education_level', hasEducation ? toApplicationEducation(profile.last_education) : form.education_level)
     body.set('study_field', form.study_field)
@@ -170,7 +173,7 @@ export default function ApplicationForm({ job, directTarget, session, organizati
     if (!body) return
     try {
       // Only a bureau picked from the master data is saved to the profile; manual text never is.
-      if (showBureauForm && bureauMode === 'master') {
+      if (showBureauForm && bureauMode === 'master' && profile.department_id) {
         await apiRequest('/account/employee-profile', {
           method: 'PUT',
           body: JSON.stringify({
@@ -226,8 +229,8 @@ export default function ApplicationForm({ job, directTarget, session, organizati
                   <div><dt>Nama</dt><dd>{profile.name}</dd></div>
                   {hasNip && <div><dt>NIP</dt><dd>{profile.employee_number}</dd></div>}
                   {hasDivision && <div><dt>Divisi</dt><dd>{profile.division_name}</dd></div>}
-                  {hasUnit && <div><dt>Departemen</dt><dd>{profile.department_name}</dd></div>}
-                  {hasUnit && (
+                  {hasDepartment && <div><dt>Departemen</dt><dd>{profile.department_name}</dd></div>}
+                  {(hasDepartment || profile.bureau_name) && (
                     <div>
                       <dt>Biro / Bengkel</dt>
                       <dd>{profile.bureau_name || <span className="application-summary-empty">Belum diisi</span>}</dd>
@@ -241,6 +244,7 @@ export default function ApplicationForm({ job, directTarget, session, organizati
                 )}
               </section>
             )}
+            {profile && bureauMaster && (
             <div className="application-form-grid">
               {!hasNip && (
               <label htmlFor="application-employee-number">
@@ -317,7 +321,14 @@ export default function ApplicationForm({ job, directTarget, session, organizati
                     </label>
                     <label className={departmentBureaus.length ? '' : 'is-disabled'}>
                       <input checked={bureauMode === 'master'} disabled={!departmentBureaus.length} name="bureau-mode" onChange={() => setBureauMode('master')} type="radio" />
-                      <span>Pilih dari daftar{departmentBureaus.length ? '' : ' (belum ada untuk departemen ini)'}</span>
+                      <span>
+                        Pilih dari daftar
+                        {departmentBureaus.length
+                          ? ''
+                          : hasDepartment
+                            ? ' (belum ada untuk departemen ini)'
+                            : ' (tidak tersedia tanpa departemen)'}
+                      </span>
                     </label>
                     <label>
                       <input checked={bureauMode === 'manual'} name="bureau-mode" onChange={() => setBureauMode('manual')} type="radio" />
@@ -398,6 +409,7 @@ export default function ApplicationForm({ job, directTarget, session, organizati
               )}
               {error && <p className="login-error application-form-wide" role="alert">{error}</p>}
             </div>
+            )}
           </div>
           {isSubmitting && uploadProgress !== null && uploadProgress !== undefined && (
             <div aria-label="Progres unggah" aria-valuemax={100} aria-valuemin={0} aria-valuenow={Math.round(uploadProgress * 100)} className="application-upload-progress" role="progressbar">
@@ -406,7 +418,7 @@ export default function ApplicationForm({ job, directTarget, session, organizati
           )}
           <footer className="application-form-footer">
             <button className="application-form-cancel" onClick={onClose} type="button">Batal</button>
-            <button className="apply-button" disabled={isSubmitting} type="submit">
+            <button className="apply-button" disabled={isSubmitting || !profile || !bureauMaster} type="submit">
               {isSubmitting
                 ? (uploadProgress === null || uploadProgress === undefined
                   ? 'Mengirim...'

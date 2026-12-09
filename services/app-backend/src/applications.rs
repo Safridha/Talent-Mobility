@@ -277,14 +277,12 @@ async fn parse_application_submission(
             "Nama sesuai ID wajib diisi dan maksimal 200 karakter.",
         ));
     }
-    if fields.origin_division.is_empty() || fields.origin_division.len() > 160 {
-        return Err(ApiError::BadRequest(
-            "Divisi asal wajib diisi dan maksimal 160 karakter.",
-        ));
+    if fields.origin_division.chars().count() > 160 {
+        return Err(ApiError::BadRequest("Divisi asal maksimal 160 karakter."));
     }
-    if fields.origin_unit.is_empty() || fields.origin_unit.len() > 160 {
+    if fields.origin_unit.chars().count() > 160 {
         return Err(ApiError::BadRequest(
-            "Departemen atau unit asal wajib diisi dan maksimal 160 karakter.",
+            "Departemen atau unit asal maksimal 160 karakter.",
         ));
     }
     if !matches!(
@@ -422,6 +420,94 @@ fn application_fingerprint(
     request_fingerprint(&borrowed)
 }
 
+fn truncate_chars(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// Syncs `origin_division` and `origin_unit` with the applicant's admin-managed profile.
+/// When the profile has a division, division and department always come from the profile (so
+/// admin updates take effect immediately and applicants cannot override them); an optional manual
+/// bureau is still allowed when the profile has no stored bureau. Positions without a department
+/// may leave `origin_unit` empty.
+fn resolve_origin_from_profile(
+    profile_division: Option<&str>,
+    profile_department: Option<&str>,
+    profile_bureau: Option<&str>,
+    submitted_division: &str,
+    submitted_unit: &str,
+) -> Result<(String, String), ApiError> {
+    let submitted_division = submitted_division.trim();
+    let submitted_unit = submitted_unit.trim();
+    let Some(division) = profile_division
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        if submitted_division.is_empty() || submitted_division.chars().count() > 160 {
+            return Err(ApiError::BadRequest(
+                "Divisi asal wajib diisi dan maksimal 160 karakter.",
+            ));
+        }
+        if submitted_unit.is_empty() || submitted_unit.chars().count() > 160 {
+            return Err(ApiError::BadRequest(
+                "Departemen atau unit asal wajib diisi dan maksimal 160 karakter.",
+            ));
+        }
+        return Ok((submitted_division.to_owned(), submitted_unit.to_owned()));
+    };
+
+    let division = truncate_chars(division, 160);
+    let department = profile_department
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let bureau = profile_bureau
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+
+    let unit = match (department, bureau) {
+        (Some(dept), Some(bur)) => truncate_chars(&format!("{dept} / {bur}"), 160),
+        (Some(dept), None) => {
+            let prefix = format!("{dept} / ");
+            let manual_bureau = submitted_unit
+                .strip_prefix(&prefix)
+                .map(str::trim)
+                .filter(|value| !value.is_empty());
+            match manual_bureau {
+                Some(manual) => truncate_chars(&format!("{dept} / {manual}"), 160),
+                None => truncate_chars(dept, 160),
+            }
+        }
+        (None, Some(bur)) => truncate_chars(bur, 160),
+        (None, None) => truncate_chars(submitted_unit, 160),
+    };
+    Ok((division, unit))
+}
+
+async fn sync_origin_from_applicant_profile(
+    pool: &PgPool,
+    applicant_id: i64,
+    fields: &mut ApplicationSubmissionFields,
+) -> Result<(), ApiError> {
+    let profile = sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>)>(
+        "SELECT employee_divisions.name, employee_departments.name, employee_bureaus.name FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
+    )
+    .bind(applicant_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(internal_error)?
+    .ok_or(ApiError::Unauthorized)?;
+
+    let (origin_division, origin_unit) = resolve_origin_from_profile(
+        profile.0.as_deref(),
+        profile.1.as_deref(),
+        profile.2.as_deref(),
+        &fields.origin_division,
+        &fields.origin_unit,
+    )?;
+    fields.origin_division = origin_division;
+    fields.origin_unit = origin_unit;
+    Ok(())
+}
+
 pub(super) async fn create_application(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -429,7 +515,8 @@ pub(super) async fn create_application(
 ) -> Result<(HeaderMap, Json<serde_json::Value>), ApiError> {
     let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
     let idempotency_key = read_idempotency_key(&headers)?;
-    let (fields, documents) = parse_application_submission(multipart).await?;
+    let (mut fields, documents) = parse_application_submission(multipart).await?;
+    sync_origin_from_applicant_profile(&state.pool, applicant_id, &mut fields).await?;
     let fingerprint = idempotency_key
         .as_ref()
         .map(|_| application_fingerprint(&fields, &documents));
@@ -519,7 +606,7 @@ pub(super) async fn create_application(
     .bind(fields.employee_number)
     .bind(fields.applicant_full_name)
     .bind(fields.origin_division)
-    .bind(fields.origin_unit)
+    .bind((!fields.origin_unit.is_empty()).then_some(fields.origin_unit.as_str()))
     .bind(fields.education_level)
     .bind(fields.study_field)
     .bind(fields.motivation)
@@ -590,4 +677,77 @@ pub(super) async fn create_application(
         application_id,
     );
     Ok((HeaderMap::new(), Json(response)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_origin_from_profile;
+
+    #[test]
+    fn profile_division_without_department_allows_empty_or_manual_bureau() {
+        let (div, unit) =
+            resolve_origin_from_profile(Some("Divisi Kapal Niaga"), None, None, "Divisi Palsu", "")
+                .unwrap();
+        assert_eq!(div, "Divisi Kapal Niaga");
+        assert_eq!(unit, "");
+
+        let (div, unit) = resolve_origin_from_profile(
+            Some("Divisi Kapal Niaga"),
+            None,
+            None,
+            "Divisi Palsu",
+            "Sekretariat Divisi",
+        )
+        .unwrap();
+        assert_eq!(div, "Divisi Kapal Niaga");
+        assert_eq!(unit, "Sekretariat Divisi");
+    }
+
+    #[test]
+    fn profile_department_is_authoritative_and_preserves_optional_manual_bureau() {
+        let (div, unit) = resolve_origin_from_profile(
+            Some("Divisi Kapal Niaga"),
+            Some("Departemen Produksi"),
+            Some("Biro Perencanaan"),
+            "Divisi Palsu",
+            "Departemen Palsu / Biro Palsu",
+        )
+        .unwrap();
+        assert_eq!(div, "Divisi Kapal Niaga");
+        assert_eq!(unit, "Departemen Produksi / Biro Perencanaan");
+
+        let (div, unit) = resolve_origin_from_profile(
+            Some("Divisi Kapal Niaga"),
+            Some("Departemen Produksi"),
+            None,
+            "Divisi Palsu",
+            "Departemen Produksi / Biro Manual",
+        )
+        .unwrap();
+        assert_eq!(div, "Divisi Kapal Niaga");
+        assert_eq!(unit, "Departemen Produksi / Biro Manual");
+
+        let (div, unit) = resolve_origin_from_profile(
+            Some("Divisi Kapal Niaga"),
+            Some("Departemen Produksi"),
+            None,
+            "Divisi Palsu",
+            "Departemen Palsu / Biro Manual",
+        )
+        .unwrap();
+        assert_eq!(div, "Divisi Kapal Niaga");
+        assert_eq!(unit, "Departemen Produksi");
+    }
+
+    #[test]
+    fn missing_profile_division_falls_back_to_submitted_origin() {
+        let (div, unit) =
+            resolve_origin_from_profile(None, None, None, "Divisi Asal", "Departemen Asal")
+                .unwrap();
+        assert_eq!(div, "Divisi Asal");
+        assert_eq!(unit, "Departemen Asal");
+
+        assert!(resolve_origin_from_profile(None, None, None, "", "Unit").is_err());
+        assert!(resolve_origin_from_profile(None, None, None, "Divisi", "").is_err());
+    }
 }
