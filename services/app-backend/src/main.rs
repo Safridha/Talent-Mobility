@@ -1023,6 +1023,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             patch(admin_set_account_status),
         )
         .route(
+            "/api/admin/accounts/{id}/grant-admin",
+            post(admin_grant_admin_access),
+        )
+        .route(
             "/api/admin/admin-accounts",
             get(admin_list_admin_accounts).post(admin_create_admin_account),
         )

@@ -814,12 +814,17 @@ pub(super) async fn admin_list_admin_accounts(
     Ok(Json(json!({ "data": data })))
 }
 
-pub(super) async fn admin_create_admin_account(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(account): Json<AdminAccountCreateRequest>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    let actor = authorized_super_admin(&state.pool, &headers).await?;
+struct PreparedAdminAccountFields<'a> {
+    name: &'a str,
+    email: Option<String>,
+    employee_number: String,
+    permissions: Vec<String>,
+}
+
+async fn prepare_admin_create_fields<'a>(
+    pool: &PgPool,
+    account: &'a AdminAccountCreateRequest,
+) -> Result<PreparedAdminAccountFields<'a>, ApiError> {
     if account.admin_role == "super_admin" {
         return Err(ApiError::BadRequest(
             "Super Admin tidak dapat dibuat melalui Kelola Akun.",
@@ -832,17 +837,10 @@ pub(super) async fn admin_create_admin_account(
         ));
     }
     let email = normalize_optional_email(Some(&account.email))?;
-    let initial_password = match account.password.as_deref().filter(|p| !p.is_empty()) {
-        Some(password) => {
-            validate_admin_password(password)?;
-            password
-        }
-        None => default_applicant_password(),
-    };
     let employee_number = clean_profile_text(&account.employee_number, 40)?
         .ok_or(ApiError::BadRequest("NIP wajib diisi."))?;
     validate_admin_scope(
-        &state.pool,
+        pool,
         &account.admin_role,
         account.division_id,
         account.department_id,
@@ -851,20 +849,43 @@ pub(super) async fn admin_create_admin_account(
     .await?;
     let permissions = account
         .permissions
+        .clone()
         .unwrap_or_else(|| default_permissions(&account.admin_role));
     validate_admin_permissions(&account.admin_role, &permissions)?;
+    Ok(PreparedAdminAccountFields {
+        name,
+        email,
+        employee_number,
+        permissions,
+    })
+}
+
+pub(super) async fn admin_create_admin_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(account): Json<AdminAccountCreateRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor = authorized_super_admin(&state.pool, &headers).await?;
+    let prepared = prepare_admin_create_fields(&state.pool, &account).await?;
+    let initial_password = match account.password.as_deref().filter(|p| !p.is_empty()) {
+        Some(password) => {
+            validate_admin_password(password)?;
+            password
+        }
+        None => default_applicant_password(),
+    };
     let password_hash = hash_password(initial_password)?;
 
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
     let admin_id = match sqlx::query_scalar::<_, i64>("INSERT INTO admins (name, email, password_hash, must_change_password, admin_role, division_id, department_id, bureau_id, employee_number) VALUES ($1, $2, $3, TRUE, $4, $5, $6, $7, $8) RETURNING id")
-        .bind(name)
-        .bind(&email)
+        .bind(prepared.name)
+        .bind(&prepared.email)
         .bind(password_hash)
         .bind(&account.admin_role)
         .bind(account.division_id)
         .bind(account.department_id)
         .bind(account.bureau_id)
-        .bind(&employee_number)
+        .bind(&prepared.employee_number)
         .fetch_one(&mut *transaction)
         .await
     {
@@ -878,7 +899,7 @@ pub(super) async fn admin_create_admin_account(
         "INSERT INTO admin_permissions (admin_id, permission_key) SELECT $1, unnest($2::TEXT[])",
     )
     .bind(admin_id)
-    .bind(&permissions)
+    .bind(&prepared.permissions)
     .execute(&mut *transaction)
     .await
     .map_err(internal_error)?;
@@ -889,13 +910,13 @@ pub(super) async fn admin_create_admin_account(
         "admin_account",
         &admin_id.to_string(),
         json!({
-            "name": name,
-            "email": email,
-            "employee_number": employee_number,
+            "name": prepared.name,
+            "email": prepared.email,
+            "employee_number": prepared.employee_number,
             "admin_role": account.admin_role,
             "division_id": account.division_id,
             "department_id": account.department_id,
-            "permissions": permissions,
+            "permissions": prepared.permissions,
         }),
     )
     .await
@@ -904,6 +925,136 @@ pub(super) async fn admin_create_admin_account(
     Ok(Json(
         json!({ "message": "Akun admin berhasil ditambahkan." }),
     ))
+}
+
+/// Converts an existing applicant account into an admin account while preserving its password
+/// and profile photo, and deletes the original applicant row so the same NIP never exists twice.
+pub(super) async fn admin_grant_admin_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(account): Json<AdminAccountCreateRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor = authorized_super_admin(&state.pool, &headers).await?;
+    let prepared = prepare_admin_create_fields(&state.pool, &account).await?;
+
+    let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    let (
+        prev_name,
+        prev_email,
+        prev_nip,
+        password_hash,
+        must_change_password,
+        profile_photo,
+        profile_photo_content_type,
+        profile_photo_path,
+    ) = sqlx::query_as::<
+        _,
+        (
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            bool,
+            Option<Vec<u8>>,
+            Option<String>,
+            Option<String>,
+        ),
+    >(
+        "SELECT name, email, employee_number, password_hash, must_change_password, profile_photo, profile_photo_content_type, profile_photo_path FROM applicants WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(internal_error)?
+    .ok_or(ApiError::NotFound("Akun pelamar tidak ditemukan."))?;
+
+    let applications_count =
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM applications WHERE applicant_id = $1")
+            .bind(id)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(internal_error)?;
+
+    let admin_id = match sqlx::query_scalar::<_, i64>(
+        "INSERT INTO admins (name, email, password_hash, must_change_password, admin_role, division_id, department_id, bureau_id, employee_number, profile_photo, profile_photo_content_type, profile_photo_path) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+    )
+    .bind(prepared.name)
+    .bind(&prepared.email)
+    .bind(password_hash)
+    .bind(must_change_password)
+    .bind(&account.admin_role)
+    .bind(account.division_id)
+    .bind(account.department_id)
+    .bind(account.bureau_id)
+    .bind(&prepared.employee_number)
+    .bind(profile_photo)
+    .bind(profile_photo_content_type)
+    .bind(&profile_photo_path)
+    .fetch_one(&mut *transaction)
+    .await
+    {
+        Ok(admin_id) => admin_id,
+        Err(error) if is_unique_violation(&error) => {
+            return Err(ApiError::Conflict(
+                "Email atau NIP sudah digunakan akun admin lain.",
+            ));
+        }
+        Err(error) => return Err(internal_error(error)),
+    };
+
+    sqlx::query(
+        "INSERT INTO admin_permissions (admin_id, permission_key) SELECT $1, unnest($2::TEXT[])",
+    )
+    .bind(admin_id)
+    .bind(&prepared.permissions)
+    .execute(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
+
+    sqlx::query("DELETE FROM applicants WHERE id = $1")
+        .bind(id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+
+    // Migration 0048's trigger queues the deleted applicant's avatar path for deletion; keep it
+    // because the newly inserted admin row now owns that exact file.
+    if let Some(ref path) = profile_photo_path {
+        sqlx::query("DELETE FROM stored_file_deletions WHERE storage_path = $1")
+            .bind(path)
+            .execute(&mut *transaction)
+            .await
+            .map_err(internal_error)?;
+    }
+
+    record_admin_audit(
+        &mut transaction,
+        actor.id,
+        "grant_admin_access",
+        "applicant_account",
+        &id.to_string(),
+        json!({
+            "new_admin_id": admin_id,
+            "previous_name": prev_name,
+            "previous_email": prev_email,
+            "previous_employee_number": prev_nip,
+            "name": prepared.name,
+            "email": prepared.email,
+            "employee_number": prepared.employee_number,
+            "admin_role": account.admin_role,
+            "division_id": account.division_id,
+            "department_id": account.department_id,
+            "permissions": prepared.permissions,
+            "applications_deleted": applications_count,
+        }),
+    )
+    .await
+    .map_err(internal_error)?;
+    transaction.commit().await.map_err(internal_error)?;
+    Ok(Json(json!({
+        "message": "Akun pelamar berhasil dikonversi menjadi akun admin."
+    })))
 }
 
 pub(super) async fn admin_update_admin_account(

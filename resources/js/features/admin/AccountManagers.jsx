@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Database, FileSpreadsheet, KeyRound, Plus, Shield, Trash2, Users } from 'lucide-react'
+import { Database, FileSpreadsheet, KeyRound, MoreVertical, Plus, Shield, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { apiRequest } from '../../api'
 import SearchableSelect from '../../components/SearchableSelect'
 import { AdminTableToolbar, ConfirmDialog, AdminFormDialog } from './AdminPrimitives'
@@ -87,6 +87,24 @@ function permissionsForRole(role) {
   return defaultAdminPermissions[role] || []
 }
 
+function applyPermissionToggle(currentPermissions, permission, checked) {
+  const permissions = new Set(currentPermissions)
+  if (checked) {
+    permissions.add(permission)
+    if (permission.startsWith('applications.') && permission !== 'applications.view') permissions.add('applications.view')
+    if (APPLICANT_ACCOUNT_SUB_PERMISSIONS.includes(permission)) permissions.add('applicant_accounts.manage')
+  } else {
+    permissions.delete(permission)
+    if (permission === 'applicant_accounts.manage') {
+      for (const key of APPLICANT_ACCOUNT_SUB_PERMISSIONS) permissions.delete(key)
+    }
+    if (permission === 'applications.view') {
+      for (const key of ['applications.change_status', 'applications.download_documents']) permissions.delete(key)
+    }
+  }
+  return [...permissions]
+}
+
 function emptyAccountForm() {
   return {
     name: '',
@@ -120,6 +138,7 @@ export function AccountListManager({
   canEdit = false,
   canResetPassword = false,
   canPermanentlyDelete = false,
+  canGrantAdmin = false,
 }) {
   const isAdminAccount = accountType === 'admin'
   const accountsPath = isAdminAccount ? '/admin/admin-accounts' : '/admin/accounts'
@@ -147,6 +166,11 @@ export function AccountListManager({
   const [updatingStatusId, setUpdatingStatusId] = useState(null)
   const [pendingReset, setPendingReset] = useState(null)
   const [isResetting, setIsResetting] = useState(false)
+  const [openActionMenu, setOpenActionMenu] = useState(null)
+  const [grantingAccount, setGrantingAccount] = useState(null)
+  const [grantForm, setGrantForm] = useState(emptyAccountForm)
+  const [grantError, setGrantError] = useState('')
+  const [isGranting, setIsGranting] = useState(false)
   const divisions = organization?.divisions ?? []
   const departments = organization?.departments ?? []
   const [employeeMaster, setEmployeeMaster] = useState({ divisions: [], departments: [], bureaus: [] })
@@ -192,6 +216,32 @@ export function AccountListManager({
     }, 60000)
     return () => window.clearInterval(timer)
   }, [accountsPath])
+
+  useEffect(() => {
+    if (!openActionMenu) return undefined
+    function handleOutside(event) {
+      if (event.target instanceof Element && (event.target.closest('.account-action-menu') || event.target.closest('.account-more-button'))) {
+        return
+      }
+      setOpenActionMenu(null)
+    }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') setOpenActionMenu(null)
+    }
+    function handleViewportChange() {
+      setOpenActionMenu(null)
+    }
+    document.addEventListener('pointerdown', handleOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('scroll', handleViewportChange, true)
+    window.addEventListener('resize', handleViewportChange)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('scroll', handleViewportChange, true)
+      window.removeEventListener('resize', handleViewportChange)
+    }
+  }, [openActionMenu])
 
   function refreshAccounts() {
     setLoadError('')
@@ -282,22 +332,124 @@ export function AccountListManager({
   }
 
   function togglePermission(permission, checked) {
-    setForm((current) => {
-      const permissions = new Set(current.permissions)
-      if (checked) {
-        permissions.add(permission)
-        if (permission.startsWith('applications.') && permission !== 'applications.view') permissions.add('applications.view')
-        if (APPLICANT_ACCOUNT_SUB_PERMISSIONS.includes(permission)) permissions.add('applicant_accounts.manage')
-      } else {
-        permissions.delete(permission)
-        if (permission === 'applicant_accounts.manage') {
-          for (const key of APPLICANT_ACCOUNT_SUB_PERMISSIONS) permissions.delete(key)
-        }
-        if (permission === 'applications.view') {
-          for (const key of ['applications.change_status', 'applications.download_documents']) permissions.delete(key)
-        }
-      }
-      return { ...current, permissions: [...permissions] }
+    setForm((current) => ({
+      ...current,
+      permissions: applyPermissionToggle(current.permissions, permission, checked),
+    }))
+  }
+
+  function findMatchingScopeId(items, name) {
+    const target = (name || '').trim().toLocaleLowerCase('id')
+    if (!target) return ''
+    const match = items.find((item) => item.name.trim().toLocaleLowerCase('id') === target)
+    return match ? String(match.id) : ''
+  }
+
+  function openGrantAdminModal(account) {
+    setOpenActionMenu(null)
+    setGrantingAccount(account)
+    setGrantError('')
+    setGrantForm({
+      ...emptyAccountForm(),
+      name: account.name || '',
+      employee_number: account.employee_number || '',
+      email: account.email || '',
+      admin_role: '',
+      division_id: '',
+      department_id: '',
+      bureau_id: '',
+      permissions: [],
+    })
+  }
+
+  function closeGrantModal() {
+    setGrantingAccount(null)
+    setGrantForm(emptyAccountForm())
+    setGrantError('')
+  }
+
+  function selectGrantRole(adminRole) {
+    const suggestedDivisionId = adminRole === 'division_head'
+      ? findMatchingScopeId(divisions, grantingAccount?.division_name)
+      : ''
+    const suggestedDepartmentId = adminRole === 'department_head'
+      ? findMatchingScopeId(departments, grantingAccount?.department_name)
+      : ''
+    setGrantForm((current) => ({
+      ...current,
+      admin_role: adminRole,
+      division_id: suggestedDivisionId,
+      department_id: suggestedDepartmentId,
+      bureau_id: '',
+      permissions: permissionsForRole(adminRole),
+    }))
+  }
+
+  function toggleGrantPermission(permission, checked) {
+    setGrantForm((current) => ({
+      ...current,
+      permissions: applyPermissionToggle(current.permissions, permission, checked),
+    }))
+  }
+
+  async function submitGrantAdmin(event) {
+    event.preventDefault()
+    if (!grantingAccount) return
+    setGrantError('')
+    if (!grantForm.admin_role) {
+      setGrantError('Pilih peran admin terlebih dahulu.')
+      return
+    }
+    if (grantForm.admin_role === 'division_head' && !grantForm.division_id) {
+      setGrantError('Pilih divisi yang dikelola.')
+      return
+    }
+    if (grantForm.admin_role === 'department_head' && !grantForm.department_id) {
+      setGrantError('Pilih departemen yang dikelola.')
+      return
+    }
+    if (grantForm.permissions.length === 0) {
+      setGrantError('Akun admin harus memiliki setidaknya satu hak akses.')
+      return
+    }
+    setIsGranting(true)
+    try {
+      await apiRequest(`/admin/accounts/${grantingAccount.id}/grant-admin`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: grantForm.name.trim(),
+          employee_number: grantForm.employee_number.trim(),
+          email: grantForm.email.trim(),
+          admin_role: grantForm.admin_role,
+          division_id: grantForm.admin_role === 'division_head' ? Number(grantForm.division_id) : null,
+          department_id: grantForm.admin_role === 'department_head' ? Number(grantForm.department_id) : null,
+          bureau_id: null,
+          permissions: grantForm.permissions,
+        }),
+      })
+      const convertedName = grantForm.name.trim()
+      closeGrantModal()
+      setNotice(`Akun ${convertedName} berhasil dikonversi menjadi akun admin dan akun pelamar asalnya telah dihapus.`)
+      refreshAccounts()
+    } catch (requestError) {
+      setGrantError(requestError.message)
+    } finally {
+      setIsGranting(false)
+    }
+  }
+
+  function toggleRowActionMenu(event, account) {
+    if (openActionMenu?.account.id === account.id) {
+      setOpenActionMenu(null)
+      return
+    }
+    const rect = event.currentTarget.getBoundingClientRect()
+    const openUp = window.innerHeight - rect.bottom < 130
+    setOpenActionMenu({
+      account,
+      top: openUp ? rect.top - 6 : rect.bottom + 6,
+      right: Math.max(12, window.innerWidth - rect.right),
+      openUp,
     })
   }
 
@@ -393,6 +545,130 @@ export function AccountListManager({
   const { items: pageAccounts, page, setPage } = useAdminPagination(filteredAccounts)
   const activeCount = accounts.filter((account) => account.is_active).length
   const activeSuperAdminCount = accounts.filter((account) => account.is_active && account.admin_role === 'super_admin').length
+  function renderAdminRoleAndPermissions({
+    currentForm,
+    onSelectRole,
+    onChangeDivision,
+    onChangeDepartment,
+    onTogglePerm,
+    isSuperAdminReadonly = false,
+  }) {
+    return (
+      <>
+        {isSuperAdminReadonly ? (
+          <label><span>Peran admin</span>
+            <input aria-readonly="true" readOnly value="Super Admin" />
+          </label>
+        ) : (
+          <label><span>Peran admin <em>*</em></span>
+            <SearchableSelect
+              onChange={onSelectRole}
+              options={adminRoles}
+              placeholder="Pilih peran admin"
+              required
+              value={currentForm.admin_role}
+            />
+          </label>
+        )}
+        {currentForm.admin_role === 'division_head' && (
+          <label><span>Divisi yang dikelola <em>*</em></span>
+            <SearchableSelect
+              onChange={onChangeDivision}
+              options={divisions.map((division) => ({ value: String(division.id), label: division.name }))}
+              placeholder="Pilih divisi"
+              required
+              value={currentForm.division_id}
+            />
+          </label>
+        )}
+        {currentForm.admin_role === 'department_head' && (
+          <label><span>Departemen yang dikelola <em>*</em></span>
+            <SearchableSelect
+              onChange={onChangeDepartment}
+              options={departments.map((department) => {
+                const division = divisions.find((item) => item.id === department.division_id)
+                return {
+                  value: String(department.id),
+                  label: `${division ? `${division.name} / ` : ''}${department.name}`,
+                }
+              })}
+              placeholder="Pilih departemen"
+              required
+              value={currentForm.department_id}
+            />
+          </label>
+        )}
+        {currentForm.admin_role && currentForm.admin_role !== 'super_admin' && (
+          <fieldset className="account-permissions">
+            <legend>Hak akses akun <em>*</em></legend>
+            <p className="organization-help">
+              Izin di bawah hanya berlaku pada lingkup organisasi akun ini. Kepala divisi tetap terbatas pada divisinya; kepala departemen pada departemen dan biro/bengkelnya.
+            </p>
+            <div className="account-permission-groups">
+              {adminPermissionGroups.map((group) => {
+                const availablePermissions = group.permissions.filter(([permission]) => (
+                  currentForm.admin_role === 'admin'
+                  || !permission.startsWith('applicant_accounts.')
+                ))
+                const mainPermissions = availablePermissions.filter(([permission]) => !APPLICANT_ACCOUNT_SUB_PERMISSIONS.includes(permission))
+                const subPermissions = availablePermissions.filter(([permission]) => APPLICANT_ACCOUNT_SUB_PERMISSIONS.includes(permission))
+                const renderOption = ([permission, label, description]) => {
+                  const isOn = currentForm.permissions.includes(permission)
+                  const isDanger = permission === 'applicant_accounts.delete'
+                  return (
+                    <label
+                      className={`permission-option${isOn ? ' is-on' : ''}${isDanger ? ' is-danger' : ''}`}
+                      key={permission}
+                    >
+                      <input
+                        checked={isOn}
+                        className="permission-input"
+                        onChange={(event) => onTogglePerm(permission, event.target.checked)}
+                        type="checkbox"
+                      />
+                      <span className="permission-text">
+                        <strong>{label}</strong>
+                        <small>{description}</small>
+                      </span>
+                      <span aria-hidden="true" className="permission-switch" />
+                    </label>
+                  )
+                }
+                return availablePermissions.length ? (
+                  <section className="account-permission-group" key={group.title}>
+                    <h4>{group.title}</h4>
+                    {mainPermissions.map(renderOption)}
+                    {subPermissions.length > 0 && (
+                      <div
+                        aria-label="Tindakan yang diizinkan"
+                        className={`permission-sub-list${currentForm.permissions.includes('applicant_accounts.manage') ? '' : ' is-muted'}`}
+                        role="group"
+                      >
+                        {subPermissions.map(renderOption)}
+                      </div>
+                    )}
+                  </section>
+                ) : null
+              })}
+            </div>
+          </fieldset>
+        )}
+        {currentForm.admin_role === 'admin' && (
+          <p className="organization-help account-form-help">Admin Operasional dapat melihat dan memproses seluruh lamaran serta mengelola lowongan, tetapi tidak dapat mengelola akun admin atau struktur organisasi.</p>
+        )}
+        {currentForm.admin_role === 'super_admin' && (
+          <p className="organization-help account-form-help">Super Admin adalah akun sistem dan tidak dapat dibuat atau diubah perannya dari Kelola Akun.</p>
+        )}
+        {currentForm.admin_role === 'division_head' && (
+          <p className="organization-help account-form-help">Kepala Divisi dapat melihat dan memproses lamaran untuk semua lowongan di divisi ini, termasuk departemen dan biro di bawahnya.</p>
+        )}
+        {currentForm.admin_role === 'department_head' && (
+          <p className="organization-help account-form-help">Kepala Departemen dapat melihat dan memproses lamaran untuk departemen ini serta biro/bengkel di bawahnya. Biro tidak memiliki akun login tersendiri.</p>
+        )}
+      </>
+    )
+  }
+
   const accountForm = (
     <form className="organization-form account-manager-form" onSubmit={submitAccount}>
       <p className="organization-help account-form-help">
@@ -476,127 +752,21 @@ export function AccountListManager({
           <span>Reset kata sandi ke kata sandi awal. {isAdminAccount ? 'Admin' : 'Pelamar'} wajib menggantinya saat masuk berikutnya.</span>
         </label>
       ) : null}
-      {isAdminAccount && (
-        <>
-          {editingId && form.admin_role === 'super_admin' ? (
-            <label><span>Peran admin</span>
-              <input aria-readonly="true" readOnly value="Super Admin" />
-            </label>
-          ) : (
-            <label><span>Peran admin <em>*</em></span>
-              <SearchableSelect
-                onChange={(adminRole) => setForm((current) => ({
-                  ...current,
-                  admin_role: adminRole,
-                  division_id: '',
-                  department_id: '',
-                  bureau_id: '',
-                  permissions: permissionsForRole(adminRole),
-                }))}
-                options={adminRoles}
-                placeholder="Pilih peran admin"
-                required
-                value={form.admin_role}
-              />
-            </label>
-          )}
-          {form.admin_role === 'division_head' && (
-            <label><span>Divisi yang dikelola <em>*</em></span>
-              <SearchableSelect
-                onChange={(value) => setForm((current) => ({ ...current, division_id: value }))}
-                options={divisions.map((division) => ({ value: String(division.id), label: division.name }))}
-                placeholder="Pilih divisi"
-                required
-                value={form.division_id}
-              />
-            </label>
-          )}
-          {form.admin_role === 'department_head' && (
-            <label><span>Departemen yang dikelola <em>*</em></span>
-              <SearchableSelect
-                onChange={(value) => setForm((current) => ({ ...current, department_id: value }))}
-                options={departments.map((department) => {
-                  const division = divisions.find((item) => item.id === department.division_id)
-                  return {
-                    value: String(department.id),
-                    label: `${division ? `${division.name} / ` : ''}${department.name}`,
-                  }
-                })}
-                placeholder="Pilih departemen"
-                required
-                value={form.department_id}
-              />
-            </label>
-          )}
-          {form.admin_role && form.admin_role !== 'super_admin' && (
-            <fieldset className="account-permissions">
-              <legend>Hak akses akun <em>*</em></legend>
-              <p className="organization-help">
-                Izin di bawah hanya berlaku pada lingkup organisasi akun ini. Kepala divisi tetap terbatas pada divisinya; kepala departemen pada departemen dan biro/bengkelnya.
-              </p>
-              <div className="account-permission-groups">
-                {adminPermissionGroups.map((group) => {
-                  const availablePermissions = group.permissions.filter(([permission]) => (
-                    form.admin_role === 'admin'
-                    || !permission.startsWith('applicant_accounts.')
-                  ))
-                  const mainPermissions = availablePermissions.filter(([permission]) => !APPLICANT_ACCOUNT_SUB_PERMISSIONS.includes(permission))
-                  const subPermissions = availablePermissions.filter(([permission]) => APPLICANT_ACCOUNT_SUB_PERMISSIONS.includes(permission))
-                  const renderOption = ([permission, label, description]) => {
-                    const isOn = form.permissions.includes(permission)
-                    const isDanger = permission === 'applicant_accounts.delete'
-                    return (
-                      <label
-                        className={`permission-option${isOn ? ' is-on' : ''}${isDanger ? ' is-danger' : ''}`}
-                        key={permission}
-                      >
-                        <input
-                          checked={isOn}
-                          className="permission-input"
-                          onChange={(event) => togglePermission(permission, event.target.checked)}
-                          type="checkbox"
-                        />
-                        <span className="permission-text">
-                          <strong>{label}</strong>
-                          <small>{description}</small>
-                        </span>
-                        <span aria-hidden="true" className="permission-switch" />
-                      </label>
-                    )
-                  }
-                  return availablePermissions.length ? (
-                    <section className="account-permission-group" key={group.title}>
-                      <h4>{group.title}</h4>
-                      {mainPermissions.map(renderOption)}
-                      {subPermissions.length > 0 && (
-                        <div
-                          aria-label="Tindakan yang diizinkan"
-                          className={`permission-sub-list${form.permissions.includes('applicant_accounts.manage') ? '' : ' is-muted'}`}
-                          role="group"
-                        >
-                          {subPermissions.map(renderOption)}
-                        </div>
-                      )}
-                    </section>
-                  ) : null
-                })}
-              </div>
-            </fieldset>
-          )}
-          {form.admin_role === 'admin' && (
-            <p className="organization-help account-form-help">Admin Operasional dapat melihat dan memproses seluruh lamaran serta mengelola lowongan, tetapi tidak dapat mengelola akun admin atau struktur organisasi.</p>
-          )}
-          {form.admin_role === 'super_admin' && (
-            <p className="organization-help account-form-help">Super Admin adalah akun sistem dan tidak dapat dibuat atau diubah perannya dari Kelola Akun.</p>
-          )}
-          {form.admin_role === 'division_head' && (
-            <p className="organization-help account-form-help">Kepala Divisi dapat melihat dan memproses lamaran untuk semua lowongan di divisi ini, termasuk departemen dan biro di bawahnya.</p>
-          )}
-          {form.admin_role === 'department_head' && (
-            <p className="organization-help account-form-help">Kepala Departemen dapat melihat dan memproses lamaran untuk departemen ini serta biro/bengkel di bawahnya. Biro tidak memiliki akun login tersendiri.</p>
-          )}
-        </>
-      )}
+      {isAdminAccount && renderAdminRoleAndPermissions({
+        currentForm: form,
+        isSuperAdminReadonly: Boolean(editingId && form.admin_role === 'super_admin'),
+        onSelectRole: (adminRole) => setForm((current) => ({
+          ...current,
+          admin_role: adminRole,
+          division_id: '',
+          department_id: '',
+          bureau_id: '',
+          permissions: permissionsForRole(adminRole),
+        })),
+        onChangeDivision: (value) => setForm((current) => ({ ...current, division_id: value })),
+        onChangeDepartment: (value) => setForm((current) => ({ ...current, department_id: value })),
+        onTogglePerm: togglePermission,
+      })}
       <p className="organization-help account-form-help">
         {editingId
           ? 'Menyimpan perubahan akan mengakhiri semua sesi aktif akun.'
@@ -727,15 +897,17 @@ export function AccountListManager({
                             <KeyRound aria-hidden="true" size={15} />
                           </button>
                         )}
-                        {!isAdminAccount && canPermanentlyDelete && (
+                        {!isAdminAccount && (canGrantAdmin || canPermanentlyDelete) && (
                           <button
-                            aria-label={`Hapus akun ${account.name} secara permanen`}
-                            className="admin-small-button admin-icon-button danger"
-                            onClick={() => { setError(''); setPendingPermanentDelete(account) }}
-                            title="Hapus akun permanen"
+                            aria-expanded={openActionMenu?.account.id === account.id}
+                            aria-haspopup="menu"
+                            aria-label={`Aksi lainnya untuk ${account.name}`}
+                            className="admin-small-button admin-icon-button account-more-button"
+                            onClick={(event) => toggleRowActionMenu(event, account)}
+                            title="Aksi lainnya"
                             type="button"
                           >
-                            <Trash2 aria-hidden="true" size={15} />
+                            <MoreVertical aria-hidden="true" size={16} />
                           </button>
                         )}
                       </>}
@@ -763,6 +935,88 @@ export function AccountListManager({
           onClose={() => setIsImportOpen(false)}
           onImported={() => { refreshAccounts(); loadEmployeeMaster() }}
         />
+      )}
+      {openActionMenu && (
+        <div
+          aria-label={`Aksi untuk ${openActionMenu.account.name}`}
+          className="account-action-menu"
+          role="menu"
+          style={{
+            top: openActionMenu.top,
+            right: openActionMenu.right,
+            transform: openActionMenu.openUp ? 'translateY(-100%)' : undefined,
+          }}
+        >
+          {canGrantAdmin && (
+            <button
+              className="account-action-menu-item"
+              onClick={() => openGrantAdminModal(openActionMenu.account)}
+              role="menuitem"
+              type="button"
+            >
+              <ShieldCheck aria-hidden="true" size={15} /> Grant admin access
+            </button>
+          )}
+          {canPermanentlyDelete && (
+            <button
+              className="account-action-menu-item danger"
+              onClick={() => {
+                const target = openActionMenu.account
+                setOpenActionMenu(null)
+                setError('')
+                setPendingPermanentDelete(target)
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <Trash2 aria-hidden="true" size={15} /> Hapus akun permanen
+            </button>
+          )}
+        </div>
+      )}
+      {grantingAccount && (
+        <AdminFormDialog
+          className="admin-account-editor-modal"
+          description="Konversi akun pelamar menjadi akun admin. Akun pelamar asal akan dihapus agar NIP tidak ganda."
+          onClose={closeGrantModal}
+          title="Grant admin access"
+        >
+          <form className="organization-form account-manager-form" onSubmit={(event) => void submitGrantAdmin(event)}>
+            <div className="account-grant-source">
+              <strong>Akun pelamar sumber: {grantingAccount.name}</strong>
+              <span>
+                {[grantingAccount.division_name, grantingAccount.department_name].filter(Boolean).join(' / ') || 'Divisi/departemen belum diisi'}
+                {grantingAccount.applications_count > 0
+                  ? ` · ${grantingAccount.applications_count} riwayat lamaran ikut terhapus saat dikonversi`
+                  : ' · Belum memiliki riwayat lamaran'}
+              </span>
+              <small>Kata sandi dan foto profil tetap dipertahankan pada akun admin baru. Sesi pelamar lama akan diakhiri.</small>
+            </div>
+            <label><span>Nama lengkap <em>*</em></span>
+              <input autoComplete="name" maxLength={200} onChange={(event) => setGrantForm({ ...grantForm, name: event.target.value })} required value={grantForm.name} />
+            </label>
+            <label><span>NIP (untuk login) <em>*</em></span>
+              <input inputMode="numeric" maxLength={40} onChange={(event) => setGrantForm({ ...grantForm, employee_number: event.target.value })} required value={grantForm.employee_number} />
+            </label>
+            <label><span>Email (opsional)</span>
+              <input autoComplete="email" maxLength={254} onChange={(event) => setGrantForm({ ...grantForm, email: event.target.value })} type="email" value={grantForm.email} />
+            </label>
+            {renderAdminRoleAndPermissions({
+              currentForm: grantForm,
+              onSelectRole: selectGrantRole,
+              onChangeDivision: (value) => setGrantForm((current) => ({ ...current, division_id: value })),
+              onChangeDepartment: (value) => setGrantForm((current) => ({ ...current, department_id: value })),
+              onTogglePerm: toggleGrantPermission,
+            })}
+            {grantError && <p className="admin-alert error" role="alert">{grantError}</p>}
+            <div className="organization-form-actions">
+              <button className="detail-button" onClick={closeGrantModal} type="button">Batal</button>
+              <button className="apply-button" disabled={isGranting} type="submit">
+                {isGranting ? 'Mengonversi...' : <><ShieldCheck size={16} /> Konversi ke akun admin</>}
+              </button>
+            </div>
+          </form>
+        </AdminFormDialog>
       )}
       {isCreateModalOpen && (
         <AdminFormDialog onClose={resetForm} title={`Tambah akun ${accountKind}`}>
@@ -863,6 +1117,7 @@ export function AccountManager({ session, organization }) {
         <AccountListManager
           accountType={accountType}
           canEdit={hasPermission('applicant_accounts.edit')}
+          canGrantAdmin={canManageAdminAccounts}
           canPermanentlyDelete={hasPermission('applicant_accounts.delete')}
           canResetPassword={hasPermission('applicant_accounts.reset_password')}
           currentAdminId={session.admin.id}
