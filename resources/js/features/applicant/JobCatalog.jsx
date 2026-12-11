@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../../query/queryKeys'
 import ApplicationForm from './ApplicationForm'
 import JobCardSkeletons from '../../components/JobCardSkeletons'
+import { ApplicantApplicationsSkeleton, NotificationListSkeleton } from '../../components/Skeletons'
 import { ArrowLeft, Bell, Building2, CheckCheck, ChevronLeft, ChevronRight, Eye, EyeOff, FileText, LockKeyhole, LogIn, Megaphone, RotateCcw, Search, ShieldX, Users, Wrench, X } from 'lucide-react'
 import { apiRequest, apiUpload } from '../../api'
 import Brand from '../../components/Brand'
@@ -461,7 +462,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                       {notificationsError ? (
                         <p className="applicant-notification-error" role="alert">{notificationsError}</p>
                       ) : notificationsQuery.isPending ? (
-                        <p className="applicant-notification-empty">Memuat notifikasi...</p>
+                        <NotificationListSkeleton count={3} />
                       ) : currentUserNotifications.length ? (
                         <ul>
                           {currentUserNotifications.map((notification) => {
@@ -818,7 +819,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
             {(applicationActionError || applicationsQuery.isError) && applicationsError ? (
               <section className="applications-page-state"><h2>Riwayat belum dapat dimuat</h2><p role="alert">{applicationsError}</p></section>
             ) : isApplicationsLoading ? (
-              <section className="applications-page-state"><h2>Memuat riwayat lamaran...</h2></section>
+              <ApplicantApplicationsSkeleton count={3} />
             ) : currentUserApplications.length ? (
               <section aria-label="Riwayat lamaran" className="applications-card-grid">
                 {currentUserApplications.map((application) => {

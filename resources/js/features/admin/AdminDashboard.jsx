@@ -19,6 +19,7 @@ import PushNotificationControl from '../../components/PushNotificationControl'
 import { UnitWorkManager } from './OrganizationManagers'
 import BatchManager from './BatchManager'
 import ThemeManager from './ThemeManager'
+import { AdminDashboardSkeleton, AdminTableSkeleton, NotificationListSkeleton } from '../../components/Skeletons'
 import { AccountManager } from './AccountManagers'
 import { ApplicationReview } from './ApplicationReview'
 import { ApplicationDownloadMenu } from './ApplicationDownloadMenu'
@@ -411,7 +412,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
                     </div>
                   )}
                   {adminNotificationsQuery.isPending ? (
-                    <p className="admin-notification-empty">Memuat notifikasi...</p>
+                    <NotificationListSkeleton count={3} />
                   ) : adminNotificationsQuery.error ? (
                     <p className="admin-notification-empty" role="alert">{adminNotificationsQuery.error.message}</p>
                   ) : adminNotifications.length ? (
@@ -482,7 +483,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
         ) : <>
         {(error || queryError) && <p className="admin-alert error" role="alert">{error || queryError}</p>}
         {activeView === 'dashboard' && (
-          isLoading ? <section className="admin-loading">Memuat dashboard...</section> : metrics && (() => {
+          isLoading ? <AdminDashboardSkeleton /> : metrics && (() => {
             const batchInfo = activeBatchQuery.data
             const activeBatch = batchInfo?.batch ?? null
             const activePhase = batchInfo?.phase ?? null
@@ -723,7 +724,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
                 downloadDisabled={!filteredApplications.length}
               />
             )}
-            {isLoading ? <div className="admin-loading">Memuat lamaran...</div> : filteredApplications.length ? (
+            {isLoading ? <AdminTableSkeleton columns={7} label="Memuat lamaran masuk" rows={6} /> : filteredApplications.length ? (
               <div className="admin-table-scroll">
                 <table className="admin-table application-table">
                   <thead><tr><th>REG ID / WAKTU</th><th>NIP &amp; NAMA</th><th>UNIT ASAL</th><th>UNIT DITUJU</th><th>PENDIDIKAN</th><th>STATUS TAHAPAN</th><th>AKSI</th></tr></thead>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Building2, Layers, Plus, Wrench } from 'lucide-react'
 import { apiRequest } from '../../api'
 import SearchableSelect from '../../components/SearchableSelect'
+import { AdminTableSkeleton } from '../../components/Skeletons'
 import SuccessPopup from '../../components/SuccessPopup'
 import { AdminFormDialog, AdminTableToolbar, ConfirmDialog } from './AdminPrimitives'
 import { AdminTablePagination } from './AdminPagination'
@@ -232,7 +233,7 @@ export default function EmployeeMasterManager() {
 
       <div className="admin-table-scroll">
         {isLoading ? (
-          <div className="admin-loading">Memuat master data...</div>
+          <AdminTableSkeleton columns={kind === 'division' ? 4 : 5} label="Memuat master data" rows={5} />
         ) : loadError ? (
           <div className="admin-loading account-load-error" role="alert">
             <p>{loadError}</p>

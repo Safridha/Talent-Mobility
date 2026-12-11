@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { apiRequest } from '../../api'
 import SearchableSelect from '../../components/SearchableSelect'
+import { AdminTableSkeleton } from '../../components/Skeletons'
 import { AdminTableToolbar, ConfirmDialog, AdminFormDialog } from './AdminPrimitives'
 import { AdminTablePagination } from './AdminPagination'
 import { useAdminPagination } from './useAdminPagination'
@@ -314,7 +315,7 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
       />
       <div className="admin-table-scroll">
         {isLoading ? (
-          <div className="admin-loading">Memuat struktur organisasi...</div>
+          <AdminTableSkeleton columns={level === 'divisions' ? 5 : 4} label="Memuat struktur organisasi" rows={5} />
         ) : filteredItems.length ? (
           <table className="admin-table organization-table">
             <thead>

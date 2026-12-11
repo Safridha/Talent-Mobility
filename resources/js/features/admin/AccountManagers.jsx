@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Database, FileSpreadsheet, KeyRound, MoreVertical, Plus, Shield, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { apiRequest } from '../../api'
 import SearchableSelect from '../../components/SearchableSelect'
+import { AdminTableSkeleton } from '../../components/Skeletons'
 import { AdminTableToolbar, ConfirmDialog, AdminFormDialog } from './AdminPrimitives'
 import { AdminTablePagination } from './AdminPagination'
 import { useAdminPagination } from './useAdminPagination'
@@ -850,7 +851,7 @@ export function AccountListManager({
       />
       <div className="admin-table-scroll">
         {isLoading ? (
-          <div className="admin-loading">Memuat akun {accountKind}...</div>
+          <AdminTableSkeleton columns={isAdminAccount ? 7 : 8} label={`Memuat akun ${accountKind}`} rows={6} />
         ) : loadError ? (
           <div className="admin-loading account-load-error" role="alert">
             <p>{loadError}</p>

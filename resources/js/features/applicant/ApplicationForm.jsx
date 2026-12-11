@@ -3,6 +3,7 @@ import { ArrowRight, Eye, FileText, UploadCloud, X } from 'lucide-react'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import SearchableSelect from '../../components/SearchableSelect'
+import { ApplicationFormProfileSkeleton } from '../../components/Skeletons'
 import { PdfPreviewModal } from '../admin/PdfPreviewModal'
 import { apiDownload, apiRequest } from '../../api'
 import { toApplicationEducation } from '../account/employeeOptions'
@@ -194,7 +195,7 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
                 : getJobTargetLabels(job).join(' › ')}</span>
             </div>
             {profileError && <p className="login-error" role="alert">{profileError}</p>}
-            {(!profile || !bureauMaster || profileDocuments === null) && !profileError && <p className="application-profile-loading">Memuat data profil...</p>}
+            {(!profile || !bureauMaster || profileDocuments === null) && !profileError && <ApplicationFormProfileSkeleton />}
             {profile && bureauMaster && profileDocuments !== null && (
               <section aria-label="Ringkasan data Anda" className="application-profile-summary">
                 <header>

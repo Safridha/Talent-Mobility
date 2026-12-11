@@ -6,6 +6,7 @@ import PasswordInput from '../../components/PasswordInput'
 import PasswordRequirements from '../../components/PasswordRequirements'
 import { meetsPasswordRequirements } from '../../components/passwordValidation'
 import SuccessPopup from '../../components/SuccessPopup'
+import { AccountProfileSkeleton, DocumentListSkeleton } from '../../components/Skeletons'
 import { PdfPreviewModal } from '../admin/PdfPreviewModal'
 import { prepareAvatar } from './prepareAvatar'
 import { EDUCATION_OPTIONS } from './employeeOptions'
@@ -354,7 +355,7 @@ export function AccountSettingsPage({
           <KeyRound size={16} /> Keamanan &amp; kata sandi
         </button>
       </nav>
-      {isLoading ? <p className="admin-loading">Memuat profil...</p> : (
+      {isLoading ? <AccountProfileSkeleton /> : (
         <>
           {section === 'profile' && (
             <>
@@ -548,7 +549,7 @@ export function AccountSettingsPage({
                 </div>
 
                 {isLoadingDocuments ? (
-                  <p className="account-settings-hint">Memuat berkas profil...</p>
+                  <DocumentListSkeleton count={2} />
                 ) : profileDocuments.length > 0 ? (
                   <ul className="account-document-list">
                     {profileDocuments.map((doc) => {

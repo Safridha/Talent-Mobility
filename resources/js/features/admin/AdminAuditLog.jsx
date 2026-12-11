@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiRequest } from '../../api'
+import { AdminTableSkeleton } from '../../components/Skeletons'
 import { AdminTableToolbar } from './AdminPrimitives'
 import { AdminTablePagination } from './AdminPagination'
 import { useAdminPagination } from './useAdminPagination'
@@ -96,7 +97,7 @@ export function AdminAuditLog() {
         searchPlaceholder="Cari pelaku atau perubahan"
       />
       {isLoading ? (
-        <div className="admin-loading">Memuat riwayat audit...</div>
+        <AdminTableSkeleton columns={5} label="Memuat riwayat audit" rows={6} />
       ) : filteredEvents.length ? (
         <div className="admin-table-scroll">
           <table className="admin-table">

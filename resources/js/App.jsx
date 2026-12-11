@@ -11,6 +11,7 @@ const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard'))
 const FirstLoginPasswordChange = lazy(() => import('./features/auth/FirstLoginPasswordChange'))
 import NotFoundPage from './components/NotFoundPage'
 import SessionTransition from './components/SessionTransition'
+import { PageShellSkeleton } from './components/Skeletons'
 import { ADMIN_ROUTES, APPLICANT_ROUTES, GUEST_ROUTES } from './routes'
 import { goTo, usePathname } from './usePathRoute'
 import '../css/App.css'
@@ -239,7 +240,7 @@ export default function App() {
 
   return (
     <>
-      <Suspense fallback={<div aria-busy="true" aria-live="polite" role="status" style={{ minHeight: '100vh' }} />}>
+      <Suspense fallback={<PageShellSkeleton />}>
         {view}
       </Suspense>
       {transition &&<SessionTransition kind={transition.kind} leaving={transition.leaving} />}

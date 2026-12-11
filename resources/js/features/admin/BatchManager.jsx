@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarRange, Check, ChevronDown, ChevronRight, Lock, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { apiRequest } from '../../api'
 import DateField from '../../components/DateField'
+import { AdminTableSkeleton } from '../../components/Skeletons'
 import SuccessPopup from '../../components/SuccessPopup'
 import { queryKeys } from '../../query/queryKeys'
 import { addBatchDays, batchPhase, batchPhaseLabels, daysBetween, formatBatchDate, formatBatchRange } from '../batches/batchFormat'
@@ -376,7 +377,7 @@ export default function BatchManager() {
         <button className="apply-button admin-batch-add" onClick={openCreate} type="button"><Plus aria-hidden="true" size={16} /> Tambah batch</button>
       </header>
       {batchesQuery.isPending ? (
-        <div className="admin-loading">Memuat batch...</div>
+        <AdminTableSkeleton columns={7} label="Memuat batch periode" rows={4} />
       ) : batchesQuery.isError ? (
         <p className="admin-alert error" role="alert">{batchesQuery.error.message}</p>
       ) : !batches.length ? (
