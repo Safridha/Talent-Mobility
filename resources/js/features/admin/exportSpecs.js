@@ -17,57 +17,95 @@ function splitUnitPath(label) {
 
 export function buildApplicationsExport(applications) {
   const joinLines = (...lines) => lines.filter(Boolean).join('\n')
+
+  // Group applications per applicant so each row represents one pelamar with Permohonan 1..N columns.
+  const groups = new Map()
+  for (const application of applications) {
+    const key = (application.employee_number || '').trim()
+      || (application.applicant_email || '').trim().toLowerCase()
+      || (application.applicant_name || '').trim().toLowerCase()
+      || String(application.id)
+    if (!groups.has(key)) {
+      groups.set(key, {
+        applicant_name: application.applicant_name || '-',
+        employee_number: application.employee_number || '',
+        applicant_nik: application.applicant_nik || '',
+        origin_division: application.origin_division || application.current_unit || '',
+        origin_unit: application.origin_unit || application.current_position || '',
+        applications: [],
+      })
+    }
+    const entry = groups.get(key)
+    if (!entry.employee_number && application.employee_number) entry.employee_number = application.employee_number
+    if (!entry.applicant_nik && application.applicant_nik) entry.applicant_nik = application.applicant_nik
+    if (!entry.origin_division && (application.origin_division || application.current_unit)) {
+      entry.origin_division = application.origin_division || application.current_unit
+    }
+    if (!entry.origin_unit && (application.origin_unit || application.current_position)) {
+      entry.origin_unit = application.origin_unit || application.current_position
+    }
+    entry.applications.push(application)
+  }
+
+  const groupedApplicants = [...groups.values()].map((entry) => ({
+    ...entry,
+    applications: [...entry.applications].sort((a, b) => {
+      const timeA = new Date(a.created_at).getTime()
+      const timeB = new Date(b.created_at).getTime()
+      if (Number.isNaN(timeA) || Number.isNaN(timeB)) return String(a.id).localeCompare(String(b.id))
+      return timeA - timeB
+    }),
+  }))
+
+  const maxPermohonan = Math.max(1, ...groupedApplicants.map((entry) => entry.applications.length))
+  const permohonanHeaders = Array.from({ length: maxPermohonan }, (_, index) => `Permohonan ${index + 1}`)
+  const headers = ['No', 'Data Pribadi', 'Asal Unit Kerja', ...permohonanHeaders]
+
+  const formatPersonalData = (entry) => joinLines(
+    entry.applicant_name,
+    `NIP: ${entry.employee_number || '-'}`,
+    `NIK: ${entry.applicant_nik || '-'}`,
+  )
+  const formatOriginUnit = (entry) => joinLines(entry.origin_division, entry.origin_unit) || '-'
+
+  const permohonanWeight = Math.max(120, Math.round(450 / maxPermohonan))
+
   return {
     filename: 'lamaran',
     title: 'Lamaran Masuk',
-    subtitle: `${applications.length} lamaran`,
+    subtitle: `${groupedApplicants.length} pelamar · ${applications.length} lamaran`,
     summary: applicationStatusOptions.map((option) => ({
       label: option.label,
       value: applications.filter((application) => application.status === option.value).length,
     })),
-    headers: ['ID lamaran', 'Nama pelamar', 'Email', 'NIP', 'NIK', 'Divisi asal', 'Unit asal', 'Unit tujuan', 'Pendidikan', 'Bidang studi', 'Jumlah berkas', 'Status', 'Tanggal lamaran'],
-    rows: applications.map((application) => [
-      application.id,
-      application.applicant_name,
-      application.applicant_email,
-      application.employee_number,
-      application.applicant_nik || '-',
-      application.origin_division || application.current_unit,
-      application.origin_unit || application.current_position,
-      application.target_label || application.job_title,
-      application.education_level,
-      application.study_field,
-      application.documents_count ?? 0,
-      applicationStatusLabel(application.status),
-      new Date(application.created_at),
+    headers,
+    centerColumns: [0],
+    rows: groupedApplicants.map((entry, index) => [
+      index + 1,
+      formatPersonalData(entry),
+      formatOriginUnit(entry),
+      ...Array.from({ length: maxPermohonan }, (_, slot) => {
+        const app = entry.applications[slot]
+        return app ? (app.target_label || app.job_title || '-') : '-'
+      }),
     ]),
-    statusColumn: 11,
     pdf: {
-      headers: ['Pelamar', 'Unit asal', 'Unit tujuan', 'Pendidikan', 'Berkas', 'Status', 'Tanggal'],
+      orientation: 'landscape',
+      headers,
       columns: [
-        { weight: 215, type: 'person' },
-        { weight: 140, type: 'stack' },
-        { weight: 200, type: 'stack' },
-        { weight: 95, type: 'stack' },
-        { weight: 46, type: 'center' },
-        { weight: 90, type: 'status' },
-        { weight: 84 },
+        { weight: 32, type: 'center' },
+        { weight: 190, type: 'person' },
+        { weight: 160, type: 'stack' },
+        ...Array.from({ length: maxPermohonan }, () => ({ weight: permohonanWeight, type: 'stack' })),
       ],
-      rows: applications.map((application) => [
-        joinLines(
-          application.applicant_name,
-          [
-            application.employee_number ? `NIP ${application.employee_number}` : null,
-            application.applicant_nik ? `NIK ${application.applicant_nik}` : null,
-          ].filter(Boolean).join('  ·  '),
-          application.applicant_email,
-        ),
-        joinLines(application.origin_division || application.current_unit || '-', application.origin_unit || application.current_position),
-        splitUnitPath(application.target_label || application.job_title),
-        joinLines(application.education_level || '-', application.study_field),
-        application.documents_count ?? 0,
-        applicationStatusLabel(application.status),
-        new Date(application.created_at),
+      rows: groupedApplicants.map((entry, index) => [
+        index + 1,
+        formatPersonalData(entry),
+        formatOriginUnit(entry),
+        ...Array.from({ length: maxPermohonan }, (_, slot) => {
+          const app = entry.applications[slot]
+          return app ? splitUnitPath(app.target_label || app.job_title) : '-'
+        }),
       ]),
     },
   }

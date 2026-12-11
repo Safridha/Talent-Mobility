@@ -29,7 +29,7 @@ export async function downloadTablePdf(spec, { filterText } = {}) {
   const headers = pdf.headers ?? spec.headers
   const rows = (pdf.rows ?? spec.rows).map((row) => row.map(cellText))
   const columns = pdf.columns ?? headers.map(() => ({}))
-  const orientation = headers.length >= 6 ? 'landscape' : 'portrait'
+  const orientation = pdf.orientation ?? (headers.length >= 6 ? 'landscape' : 'portrait')
   const doc = new jsPDF({ orientation, unit: 'pt', format: 'a4' })
   const pageWidth = doc.internal.pageSize.getWidth()
   const pageHeight = doc.internal.pageSize.getHeight()
@@ -101,7 +101,7 @@ export async function downloadTablePdf(spec, { filterText } = {}) {
       fontSize: 9,
       cellPadding: { top: 8, right: 8, bottom: 8, left: 0 },
       textColor: [30, 41, 59],
-      minCellHeight: hasStacks ? 38 : 24,
+      minCellHeight: hasStacks ? 46 : 24,
       valign: 'middle',
       overflow: 'linebreak',
     },
@@ -119,7 +119,7 @@ export async function downloadTablePdf(spec, { filterText } = {}) {
       const type = columns[data.column.index]?.type
       const raw = String(data.row.raw[data.column.index] ?? '')
       if (type === 'person' || type === 'stack') {
-        const [first = '', second = ''] = raw.split('\n')
+        const [first = '', ...rest] = raw.split('\n')
         const x = cell.x + cell.padding('left')
         const textWidth = cell.width - cell.padding('left') - cell.padding('right')
         doc.setFont('helvetica', type === 'person' ? 'bold' : 'normal')
@@ -127,8 +127,11 @@ export async function downloadTablePdf(spec, { filterText } = {}) {
         const firstLines = doc.splitTextToSize(first, textWidth).slice(0, 2)
         doc.setFont('helvetica', 'normal')
         doc.setFontSize(8)
-        // The muted second line may wrap (long unit paths); at most two lines are drawn.
-        const secondLines = second ? doc.splitTextToSize(second, textWidth).slice(0, 2) : []
+        // Preserve each subline (e.g. "NIP: ..." and "NIK: ..."); cap total wrapped sublines to keep rows tidy.
+        const secondLines = rest
+          .filter(Boolean)
+          .flatMap((line) => doc.splitTextToSize(line, textWidth).slice(0, 2))
+          .slice(0, 4)
         const blockHeight = firstLines.length * 11 + secondLines.length * 9.5
         let cursor = cell.y + (cell.height - blockHeight) / 2 + 8.5
         doc.setFont('helvetica', type === 'person' ? 'bold' : 'normal')

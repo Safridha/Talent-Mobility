@@ -43,12 +43,20 @@ export async function downloadTableExcel(spec, { filterText } = {}) {
   })
 
   const statusIndex = spec.statusColumn
+  const centerColumns = new Set(spec.centerColumns ?? [])
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return
+    let maxLines = 1
     row.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
-      cell.alignment = { vertical: 'middle', wrapText: true }
+      const isCentered = centerColumns.has(columnNumber - 1)
+      cell.alignment = { vertical: 'middle', horizontal: isCentered ? 'center' : 'left', wrapText: true }
       cell.border = { bottom: THIN_RULE }
-      if (cell.value instanceof Date) cell.numFmt = 'dd/mm/yyyy hh:mm'
+      if (cell.value instanceof Date) {
+        cell.numFmt = 'dd/mm/yyyy hh:mm'
+      } else if (typeof cell.value === 'string') {
+        const lines = cell.value.split('\n').length
+        if (lines > maxLines) maxLines = lines
+      }
       if (statusIndex != null && columnNumber === statusIndex + 1 && cell.value) {
         const tone = toneFor(String(cell.value))
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: toArgb(tone.fill) } }
@@ -56,6 +64,7 @@ export async function downloadTableExcel(spec, { filterText } = {}) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' }
       }
     })
+    if (maxLines > 1) row.height = maxLines * 16 + 8
   })
   sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: spec.headers.length } }
 
