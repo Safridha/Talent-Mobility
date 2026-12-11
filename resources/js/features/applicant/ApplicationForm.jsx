@@ -1,15 +1,22 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, UploadCloud, X } from 'lucide-react'
+import { ArrowRight, Eye, FileText, UploadCloud, X } from 'lucide-react'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import SearchableSelect from '../../components/SearchableSelect'
-import { apiRequest } from '../../api'
+import { PdfPreviewModal } from '../admin/PdfPreviewModal'
+import { apiDownload, apiRequest } from '../../api'
 import { toApplicationEducation } from '../account/employeeOptions'
 import { getJobTargetLabels } from './jobTargetLabels'
 
-const MAX_APPLICATION_FILE_BYTES = 5 * 1024 * 1024
-const MAX_APPLICATION_DOCUMENTS = 5
 const MISSING_DIVISION_MESSAGE = 'Divisi pada akun Anda belum ditetapkan. Hubungi admin untuk menetapkan divisi terlebih dahulu sebelum melamar.'
+const MISSING_DOCUMENTS_MESSAGE = 'Anda belum mengunggah CV / Portofolio di halaman Profil. Unggah minimal 1 berkas PDF di Profil terlebih dahulu sebelum melamar.'
+
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 export default function ApplicationForm({ job, directTarget, session, isSubmitting, uploadProgress, onClose, onEditProfile, onSubmit }) {
   const [form, setForm] = useState({
@@ -29,7 +36,8 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
   const [bureauMode, setBureauMode] = useState('none') // none | master | manual
   const [profileBureauId, setProfileBureauId] = useState('')
   const [manualBureau, setManualBureau] = useState('')
-  const [supportingFiles, setSupportingFiles] = useState([])
+  const [profileDocuments, setProfileDocuments] = useState(null)
+  const [previewDocument, setPreviewDocument] = useState(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -40,6 +48,9 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
     apiRequest('/account/employee-master')
       .then((response) => { if (active) setBureauMaster(response) })
       .catch(() => { if (active) setBureauMaster({ bureaus: [] }) })
+    apiRequest('/account/documents')
+      .then((response) => { if (active) setProfileDocuments(Array.isArray(response?.data) ? response.data : []) })
+      .catch((requestError) => { if (active) setProfileError(requestError.message) })
     return () => { active = false }
   }, [])
 
@@ -47,6 +58,7 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
   const hasDivision = Boolean(profile?.division_name)
   const hasDepartment = Boolean(profile?.department_name)
   const hasEducation = Boolean(profile?.last_education)
+  const hasDocuments = Array.isArray(profileDocuments) && profileDocuments.length > 0
   const departmentBureaus = hasDepartment
     ? (bureauMaster?.bureaus ?? []).filter(
         (bureau) => String(bureau.department_id) === String(profile?.department_id),
@@ -71,31 +83,33 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
     setForm((current) => ({ ...current, [name]: value }))
   }
 
-  function updateFiles(event) {
-    const files = Array.from(event.target.files ?? [])
-    event.target.value = ''
+  async function downloadDocument(doc) {
     setError('')
-    if (supportingFiles.length + files.length > MAX_APPLICATION_DOCUMENTS) {
-      setError('Maksimal 5 berkas pendukung dapat diunggah.')
-      return
+    try {
+      const blob = await apiDownload(`/account/documents/${doc.id}`, {})
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = doc.file_name
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (downloadError) {
+      setError(downloadError.message)
     }
-    if (files.some((file) => file.size > MAX_APPLICATION_FILE_BYTES || !file.name.toLowerCase().endsWith('.pdf'))) {
-      setError('Setiap berkas harus berupa PDF dengan ukuran maksimal 5 MB.')
-      return
-    }
-    setSupportingFiles((current) => [...current, ...files])
-  }
-
-  function removeSupportingFile(index) {
-    setSupportingFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))
   }
 
   async function handleSubmit(event) {
     event.preventDefault()
     setError('')
-    if (!profile || !bureauMaster) return
+    if (!profile || !bureauMaster || profileDocuments === null) return
     if (!hasDivision) {
       setError(MISSING_DIVISION_MESSAGE)
+      return
+    }
+    if (!hasDocuments) {
+      setError(MISSING_DOCUMENTS_MESSAGE)
       return
     }
     const body = new FormData()
@@ -124,16 +138,6 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
     body.set('education_level', hasEducation ? toApplicationEducation(profile.last_education) : form.education_level)
     body.set('study_field', form.study_field)
     body.set('motivation', form.motivation)
-    if (supportingFiles.length === 0) {
-      setError('Unggah setidaknya satu berkas PDF pendukung.')
-      return
-    }
-    if (directTarget) {
-      body.append('cv', supportingFiles[0])
-      supportingFiles.slice(1).forEach((file) => body.append('supporting_document', file))
-    } else {
-      supportingFiles.forEach((file) => body.append('supporting_document', file))
-    }
     setPendingBody(body)
   }
 
@@ -188,8 +192,8 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
                 : getJobTargetLabels(job).join(' › ')}</span>
             </div>
             {profileError && <p className="login-error" role="alert">{profileError}</p>}
-            {(!profile || !bureauMaster) && !profileError && <p className="application-profile-loading">Memuat data profil...</p>}
-            {profile && bureauMaster && (
+            {(!profile || !bureauMaster || profileDocuments === null) && !profileError && <p className="application-profile-loading">Memuat data profil...</p>}
+            {profile && bureauMaster && profileDocuments !== null && (
               <section aria-label="Ringkasan data Anda" className="application-profile-summary">
                 <header>
                   <strong>Data Anda dari profil</strong>
@@ -221,10 +225,21 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
                 )}
               </section>
             )}
-            {profile && bureauMaster && !hasDivision && (
+            {profile && bureauMaster && profileDocuments !== null && !hasDivision && (
               <p className="login-error" role="alert">{MISSING_DIVISION_MESSAGE}</p>
             )}
-            {profile && bureauMaster && hasDivision && (
+            {profile && bureauMaster && profileDocuments !== null && hasDivision && !hasDocuments && (
+              <div className="application-missing-docs" role="alert">
+                <strong><UploadCloud aria-hidden="true" size={16} /> CV / Portofolio belum diunggah di Profil</strong>
+                <p>{MISSING_DOCUMENTS_MESSAGE}</p>
+                {onEditProfile && (
+                  <button className="apply-button" onClick={onEditProfile} type="button">
+                    Buka Profil &amp; Unggah CV
+                  </button>
+                )}
+              </div>
+            )}
+            {profile && bureauMaster && profileDocuments !== null && hasDivision && hasDocuments && (
             <div className="application-form-grid">
               {!hasNip && (
               <label htmlFor="application-employee-number">
@@ -300,28 +315,30 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
                 <span className="application-form-label">Motivasi &amp; Rencana Kontribusi di Unit Tujuan <em>*</em></span>
                 <textarea id="application-motivation" maxLength={3000} name="motivation" onChange={updateField} placeholder="Jelaskan alasan Anda ingin beralih tugas ke posisi ini serta kemampuan utama yang bisa Anda berikan..." required rows="3" value={form.motivation} />
               </label>
-              <label className="application-form-wide">
-                <span className="application-form-label">{directTarget ? 'Upload CV (wajib) dan berkas pendukung' : 'Upload Berkas Pendukung (CV / Riwayat Kinerja)'} <em>*</em></span>
-                <span className="application-upload">
-                  <span className="application-upload-icon"><UploadCloud size={24} /></span>
-                  <strong>Klik untuk memilih {directTarget ? 'CV dan berkas pendukung' : 'berkas'} (Format PDF)</strong>
-                  <small>Hingga {MAX_APPLICATION_DOCUMENTS} berkas, maksimal 5 MB per berkas</small>
-                  <input accept=".pdf,application/pdf" id="application-cv" multiple onChange={updateFiles} type="file" />
-                </span>
-              </label>
-              {supportingFiles.length > 0 && (
-                <ul className="application-selected-files application-form-wide">
-                  {supportingFiles.map((file, index) => (
-                    <li key={`${file.name}-${file.size}-${file.lastModified}-${index}`}>
-                      <span>{file.name}</span>
-                      <button aria-label={`Hapus ${file.name}`} onClick={() => removeSupportingFile(index)} type="button"><X size={15} /></button>
+              <section aria-label="Berkas dari profil" className="application-profile-docs application-form-wide">
+                <header>
+                  <strong><FileText aria-hidden="true" size={15} /> CV &amp; Portofolio dari profil ({profileDocuments.length} berkas)</strong>
+                  {onEditProfile && <button onClick={onEditProfile} type="button">Kelola di profil</button>}
+                </header>
+                <ul className="application-selected-files">
+                  {profileDocuments.map((doc) => (
+                    <li key={doc.id}>
+                      <span>{doc.file_name}{formatFileSize(doc.file_size) ? ` · ${formatFileSize(doc.file_size)}` : ''}</span>
+                      <button
+                        aria-label={`Lihat ${doc.file_name}`}
+                        className="application-doc-preview-btn"
+                        onClick={() => setPreviewDocument(doc)}
+                        type="button"
+                      >
+                        <Eye aria-hidden="true" size={14} /> Lihat
+                      </button>
                     </li>
                   ))}
                 </ul>
-              )}
-              {supportingFiles.length > 0 && (
-                <p className="application-file-count application-form-wide">{supportingFiles.length} dari {MAX_APPLICATION_DOCUMENTS} berkas dipilih</p>
-              )}
+                <small className="application-form-hint">
+                  Berkas di atas otomatis dilampirkan. Jika Anda memperbarui CV/portofolio di Profil setelah melamar, detail lamaran Anda ikut diperbarui otomatis.
+                </small>
+              </section>
               {error && <p className="login-error application-form-wide" role="alert">{error}</p>}
             </div>
             )}
@@ -333,7 +350,7 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
           )}
           <footer className="application-form-footer">
             <button className="application-form-cancel" onClick={onClose} type="button">Batal</button>
-            <button className="apply-button" disabled={isSubmitting || !profile || !bureauMaster || !hasDivision} type="submit">
+            <button className="apply-button" disabled={isSubmitting || !profile || !bureauMaster || !hasDivision || !hasDocuments} type="submit">
               {isSubmitting
                 ? (uploadProgress === null || uploadProgress === undefined
                   ? 'Mengirim...'
@@ -346,10 +363,20 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
       {pendingBody && (
         <ConfirmDialog
           confirmLabel="Ya, kirim"
-          message="Pastikan data dan berkas sudah benar. Setelah dikirim, lamaran akan diproses dan tidak dapat diubah."
+          message="Pastikan data dan berkas di profil Anda sudah benar. Setelah dikirim, lamaran akan langsung diproses."
           onCancel={() => setPendingBody(null)}
           onConfirm={sendApplication}
           title="Kirim lamaran sekarang?"
+        />
+      )}
+      {previewDocument && (
+        <PdfPreviewModal
+          fileName={previewDocument.file_name}
+          key={previewDocument.id}
+          loadBlob={(onProgress) => apiDownload(`/account/documents/${previewDocument.id}`, { onProgress })}
+          onClose={() => setPreviewDocument(null)}
+          onDownload={() => void downloadDocument(previewDocument)}
+          title={previewDocument.document_type === 'cv' ? 'CV' : 'Berkas pendukung'}
         />
       )}
     </ModalBackdrop>

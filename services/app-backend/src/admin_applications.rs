@@ -129,7 +129,7 @@ pub(super) async fn admin_list_applications(
     admin.require_permission(APPLICATIONS_VIEW)?;
     let scope_filter = "($1 IN ('super_admin', 'admin') OR ($1 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $2) OR ($1 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $3))";
     let data = sqlx::query_as::<_, AdminApplication>(
-        &format!("SELECT applications.public_id AS id, applications.batch_id, application_batches.name AS batch_name, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(applicants.email, '') AS applicant_email, applicants.nik AS applicant_nik, {APPLICATION_TARGET_FIELDS}, applications.employee_number, applications.origin_division, applications.origin_unit, applications.education_level, applications.study_field, applications.current_position, applications.current_unit, applications.motivation, applications.status, (SELECT COUNT(*) FROM application_documents WHERE application_id = applications.id) AS documents_count, applications.created_at::text AS created_at FROM applications JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE {scope_filter} ORDER BY applications.created_at DESC"),
+        &format!("SELECT applications.public_id AS id, applications.batch_id, application_batches.name AS batch_name, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(applicants.email, '') AS applicant_email, applicants.nik AS applicant_nik, {APPLICATION_TARGET_FIELDS}, applications.employee_number, applications.origin_division, applications.origin_unit, applications.education_level, applications.study_field, applications.current_position, applications.current_unit, applications.motivation, applications.status, (SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = applications.applicant_id) AS documents_count, applications.created_at::text AS created_at FROM applications JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE {scope_filter} ORDER BY applications.created_at DESC"),
     )
     .bind(&admin.admin_role)
     .bind(admin.division_id)
@@ -148,8 +148,8 @@ pub(super) async fn admin_get_application(
     let admin = authorized_admin_context(&state.pool, &headers).await?;
     admin.require_permission(APPLICATIONS_VIEW)?;
     let scope_filter = "($2 IN ('super_admin', 'admin') OR ($2 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $3) OR ($2 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $4))";
-    let internal_id = sqlx::query_scalar::<_, i64>(
-        &format!("SELECT applications.id FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.public_id = $1 AND {scope_filter}"),
+    let (internal_id, applicant_id) = sqlx::query_as::<_, (i64, i64)>(
+        &format!("SELECT applications.id, applications.applicant_id FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.public_id = $1 AND {scope_filter}"),
     )
     .bind(&public_id)
     .bind(&admin.admin_role)
@@ -160,7 +160,7 @@ pub(super) async fn admin_get_application(
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Lamaran tidak ditemukan."))?;
     let application = sqlx::query_as::<_, AdminApplication>(
-        &format!("SELECT applications.public_id AS id, applications.batch_id, application_batches.name AS batch_name, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(applicants.email, '') AS applicant_email, applicants.nik AS applicant_nik, {APPLICATION_TARGET_FIELDS}, applications.employee_number, applications.origin_division, applications.origin_unit, applications.education_level, applications.study_field, applications.current_position, applications.current_unit, applications.motivation, applications.status, (SELECT COUNT(*) FROM application_documents WHERE application_id = applications.id) AS documents_count, applications.created_at::text AS created_at FROM applications JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE applications.id = $1"),
+        &format!("SELECT applications.public_id AS id, applications.batch_id, application_batches.name AS batch_name, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(applicants.email, '') AS applicant_email, applicants.nik AS applicant_nik, {APPLICATION_TARGET_FIELDS}, applications.employee_number, applications.origin_division, applications.origin_unit, applications.education_level, applications.study_field, applications.current_position, applications.current_unit, applications.motivation, applications.status, (SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = applications.applicant_id) AS documents_count, applications.created_at::text AS created_at FROM applications JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE applications.id = $1"),
     )
     .bind(internal_id)
     .fetch_optional(&state.pool)
@@ -170,9 +170,9 @@ pub(super) async fn admin_get_application(
         return Err(ApiError::NotFound("Lamaran tidak ditemukan."));
     };
     let documents = sqlx::query_as::<_, ApplicationDocumentSummary>(
-        "SELECT id, document_type, file_name, file_size FROM application_documents WHERE application_id = $1 ORDER BY created_at, id",
+        "SELECT id, document_type, file_name, file_size FROM applicant_documents WHERE applicant_id = $1 ORDER BY created_at, id",
     )
-    .bind(internal_id)
+    .bind(applicant_id)
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
@@ -190,8 +190,8 @@ pub(super) async fn admin_download_application_document(
     let admin = authorized_admin_context(&state.pool, &headers).await?;
     admin.require_permission(APPLICATIONS_DOWNLOAD_DOCUMENTS)?;
     let scope_filter = "($2 IN ('super_admin', 'admin') OR ($2 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $3) OR ($2 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $4))";
-    let application_id = sqlx::query_scalar::<_, i64>(
-        &format!("SELECT applications.id FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.public_id = $1 AND {scope_filter}"),
+    let applicant_id = sqlx::query_scalar::<_, i64>(
+        &format!("SELECT applications.applicant_id FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.public_id = $1 AND {scope_filter}"),
     )
     .bind(&public_id)
     .bind(&admin.admin_role)
@@ -202,10 +202,10 @@ pub(super) async fn admin_download_application_document(
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Lamaran tidak ditemukan."))?;
     let document = sqlx::query_as::<_, ApplicationDocumentFile>(
-        "SELECT document_type, content, storage_path FROM application_documents WHERE id = $1 AND application_id = $2",
+        "SELECT document_type, content, storage_path FROM applicant_documents WHERE id = $1 AND applicant_id = $2",
     )
     .bind(document_id)
-    .bind(application_id)
+    .bind(applicant_id)
     .fetch_optional(&state.pool)
     .await
     .map_err(internal_error)?
@@ -246,8 +246,8 @@ pub(super) async fn admin_download_application_documents_archive(
     let admin = authorized_admin_context(&state.pool, &headers).await?;
     admin.require_permission(APPLICATIONS_DOWNLOAD_DOCUMENTS)?;
     let scope_filter = "($2 IN ('super_admin', 'admin') OR ($2 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $3) OR ($2 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $4))";
-    let application_id = sqlx::query_scalar::<_, i64>(
-        &format!("SELECT applications.id FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.public_id = $1 AND {scope_filter}"),
+    let applicant_id = sqlx::query_scalar::<_, i64>(
+        &format!("SELECT applications.applicant_id FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.public_id = $1 AND {scope_filter}"),
     )
     .bind(&public_id)
     .bind(&admin.admin_role)
@@ -258,9 +258,9 @@ pub(super) async fn admin_download_application_documents_archive(
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Lamaran tidak ditemukan."))?;
     let rows = sqlx::query_as::<_, (i64, String, Option<Vec<u8>>, Option<String>)>(
-        "SELECT id, document_type, content, storage_path FROM application_documents WHERE application_id = $1 ORDER BY created_at, id",
+        "SELECT id, document_type, content, storage_path FROM applicant_documents WHERE applicant_id = $1 ORDER BY created_at, id",
     )
-    .bind(application_id)
+    .bind(applicant_id)
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
@@ -276,17 +276,23 @@ pub(super) async fn admin_download_application_documents_archive(
             .map_err(internal_error)?;
         documents.push((id, document_type, content));
     }
-    // Same names as a single download; at most one cv/cover letter/certificate per application,
-    // and supporting documents carry their id, so entry names never collide.
+    let mut used_names = std::collections::HashSet::new();
     let entries = documents
         .into_iter()
         .map(|(id, document_type, content)| {
-            let name = match document_type.as_str() {
-                "cv" => "cv.pdf".to_owned(),
-                "cover_letter" => "cover-letter.pdf".to_owned(),
-                "certificate" => "certificate.pdf".to_owned(),
-                "supporting_document" => format!("supporting-document-{id}.pdf"),
+            let base = match document_type.as_str() {
+                "cv" => "cv",
+                "cover_letter" => "cover-letter",
+                "certificate" => "certificate",
+                "supporting_document" => "supporting-document",
                 _ => return Err(ApiError::Internal),
+            };
+            let name = if document_type != "supporting_document"
+                && used_names.insert(format!("{base}.pdf"))
+            {
+                format!("{base}.pdf")
+            } else {
+                format!("{base}-{id}.pdf")
             };
             Ok((name, content))
         })

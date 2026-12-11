@@ -301,19 +301,6 @@ async fn parse_application_submission(
             "Alasan melamar wajib diisi dan maksimal 3000 karakter.",
         ));
     }
-    if fields.job_id.is_none()
-        && !documents
-            .iter()
-            .any(|document| document.document_type == "cv")
-    {
-        return Err(ApiError::BadRequest("CV wajib diunggah."));
-    }
-    if documents.is_empty() {
-        return Err(ApiError::BadRequest(
-            "Setidaknya satu berkas PDF pendukung wajib diunggah.",
-        ));
-    }
-
     Ok((fields, documents))
 }
 
@@ -561,12 +548,13 @@ pub(super) async fn create_application(
             return Ok((replayed_headers(), Json(response)));
         }
     }
+    // Lock per applicant so profile document checks and batch limits are serialized.
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(applicant_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
     if let Some(max_applications) = max_applications {
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(applicant_id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(internal_error)?;
         let application_count = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM applications WHERE applicant_id = $1 AND batch_id = $2",
         )
@@ -581,6 +569,22 @@ pub(super) async fn create_application(
             ));
         }
     }
+
+    // Files are stored per applicant profile (`applicant_documents`). If a caller still sends files
+    // inline with the application request, save any new ones into the profile (up to the 5-file cap).
+    let mut existing_doc_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = $1",
+    )
+    .bind(applicant_id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
+    if documents.is_empty() && existing_doc_count == 0 {
+        return Err(ApiError::BadRequest(
+            "Unggah minimal satu berkas PDF (CV / Portofolio) di halaman Profil Anda terlebih dahulu sebelum melamar.",
+        ));
+    }
+
     let public_id = Ulid::new().to_string();
     let application = sqlx::query_as::<_, (i64, String, String)>(
         "INSERT INTO applications (applicant_id, job_id, target_department_id, target_bureau_id, position_description, public_id, employee_number, applicant_full_name, origin_division, origin_unit, education_level, study_field, motivation, batch_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) ON CONFLICT DO NOTHING RETURNING id, public_id, created_at::text",
@@ -610,20 +614,33 @@ pub(super) async fn create_application(
     // deletes them again when it is dropped, so no orphan files are left behind.
     let mut pending_files = PendingFiles::new(&state.files);
     for document in documents {
+        if existing_doc_count >= MAX_APPLICATION_DOCUMENTS as i64 {
+            break;
+        }
         let file_size = i32::try_from(document.content.len()).map_err(internal_error)?;
+        let already_exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM applicant_documents WHERE applicant_id = $1 AND file_name = $2 AND file_size = $3)",
+        )
+        .bind(applicant_id)
+        .bind(&document.file_name)
+        .bind(file_size)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+        if already_exists {
+            continue;
+        }
         let storage_path = state
             .files
             .save("documents", "pdf", document.content.clone())
             .await
             .map_err(internal_error)?;
         pending_files.add(storage_path.clone());
-        // Transition period: keep the bytes in the database too (KEEP_DB_COPY, default true) so an
-        // older image can still read new rows after a rollback.
         let database_copy = state.files.keep_db_copy().then_some(document.content);
         sqlx::query(
-            "INSERT INTO application_documents (application_id, document_type, file_name, content_type, file_size, content, storage_path) VALUES ($1, $2, $3, 'application/pdf', $4, $5, $6)",
+            "INSERT INTO applicant_documents (applicant_id, document_type, file_name, content_type, file_size, content, storage_path) VALUES ($1, $2, $3, 'application/pdf', $4, $5, $6)",
         )
-        .bind(application_id)
+        .bind(applicant_id)
         .bind(document.document_type)
         .bind(document.file_name)
         .bind(file_size)
@@ -632,6 +649,7 @@ pub(super) async fn create_application(
         .execute(&mut *transaction)
         .await
         .map_err(internal_error)?;
+        existing_doc_count += 1;
     }
 
     sqlx::query(

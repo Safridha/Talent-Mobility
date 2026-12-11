@@ -39,45 +39,45 @@ pub(crate) async fn run(command: &str, pool: &PgPool, files: &FileStore) -> CliR
 }
 
 async fn migrate(pool: &PgPool, files: &FileStore) -> CliResult {
-    let mut copied = 0usize;
-    let ids = sqlx::query_scalar::<_, i64>(
-        "SELECT id FROM application_documents WHERE content IS NOT NULL AND storage_path IS NULL ORDER BY id",
-    )
-    .fetch_all(pool)
-    .await?;
-    for id in ids {
-        let Some(content) = sqlx::query_scalar::<_, Option<Vec<u8>>>(
-            "SELECT content FROM application_documents WHERE id = $1 AND storage_path IS NULL",
-        )
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .flatten() else {
-            continue;
-        };
-        let relative = format!("documents/{}.pdf", Ulid::new());
-        files.write_at(&relative, &content)?;
-        if files.read_blocking(&relative)? != content {
-            files.delete_blocking(&relative);
-            return Err(
-                format!("application_documents {id}: file does not match, aborting").into(),
-            );
+    for doc_table in ["application_documents", "applicant_documents"] {
+        let mut copied = 0usize;
+        let ids = sqlx::query_scalar::<_, i64>(&format!(
+            "SELECT id FROM {doc_table} WHERE content IS NOT NULL AND storage_path IS NULL ORDER BY id"
+        ))
+        .fetch_all(pool)
+        .await?;
+        for id in ids {
+            let Some(content) = sqlx::query_scalar::<_, Option<Vec<u8>>>(&format!(
+                "SELECT content FROM {doc_table} WHERE id = $1 AND storage_path IS NULL"
+            ))
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+            .flatten() else {
+                continue;
+            };
+            let relative = format!("documents/{}.pdf", Ulid::new());
+            files.write_at(&relative, &content)?;
+            if files.read_blocking(&relative)? != content {
+                files.delete_blocking(&relative);
+                return Err(format!("{doc_table} {id}: file does not match, aborting").into());
+            }
+            let updated = sqlx::query(&format!(
+                "UPDATE {doc_table} SET storage_path = $1 WHERE id = $2 AND storage_path IS NULL"
+            ))
+            .bind(&relative)
+            .bind(id)
+            .execute(pool)
+            .await?
+            .rows_affected();
+            if updated == 0 {
+                files.delete_blocking(&relative);
+            } else {
+                copied += 1;
+            }
         }
-        let updated = sqlx::query(
-            "UPDATE application_documents SET storage_path = $1 WHERE id = $2 AND storage_path IS NULL",
-        )
-        .bind(&relative)
-        .bind(id)
-        .execute(pool)
-        .await?
-        .rows_affected();
-        if updated == 0 {
-            files.delete_blocking(&relative);
-        } else {
-            copied += 1;
-        }
+        println!("{doc_table}: {copied} copied to disk");
     }
-    println!("application_documents: {copied} copied to disk");
 
     for table in PHOTO_TABLES {
         let mut copied = 0usize;
@@ -126,42 +126,40 @@ async fn verify(pool: &PgPool, files: &FileStore) -> CliResult {
     let mut problems = 0usize;
     let mut checked = 0usize;
 
-    let documents = sqlx::query_as::<_, (i64, Option<String>, i32)>(
-        "SELECT id, storage_path, file_size FROM application_documents ORDER BY id",
-    )
-    .fetch_all(pool)
-    .await?;
-    for (id, storage_path, file_size) in documents {
-        let Some(path) = storage_path else {
-            println!("application_documents {id}: not on disk yet (database copy only)");
-            continue;
-        };
-        checked += 1;
-        match files.read_blocking(&path) {
-            Err(error) => {
-                problems += 1;
-                println!("application_documents {id}: {path} unreadable: {error}");
-            }
-            Ok(bytes) => {
-                if i32::try_from(bytes.len()).ok() != Some(file_size)
-                    || !bytes.starts_with(b"%PDF-")
-                {
+    for doc_table in ["application_documents", "applicant_documents"] {
+        let documents = sqlx::query_as::<_, (i64, Option<String>, i32)>(&format!(
+            "SELECT id, storage_path, file_size FROM {doc_table} ORDER BY id"
+        ))
+        .fetch_all(pool)
+        .await?;
+        for (id, storage_path, file_size) in documents {
+            let Some(path) = storage_path else {
+                println!("{doc_table} {id}: not on disk yet (database copy only)");
+                continue;
+            };
+            checked += 1;
+            match files.read_blocking(&path) {
+                Err(error) => {
                     problems += 1;
-                    println!(
-                        "application_documents {id}: {path} has the wrong size or is not a PDF"
-                    );
-                } else if let Some(copy) = sqlx::query_scalar::<_, Option<Vec<u8>>>(
-                    "SELECT content FROM application_documents WHERE id = $1",
-                )
-                .bind(id)
-                .fetch_one(pool)
-                .await?
-                {
-                    if copy != bytes {
+                    println!("{doc_table} {id}: {path} unreadable: {error}");
+                }
+                Ok(bytes) => {
+                    if i32::try_from(bytes.len()).ok() != Some(file_size)
+                        || !bytes.starts_with(b"%PDF-")
+                    {
                         problems += 1;
-                        println!(
-                            "application_documents {id}: {path} differs from the database copy"
-                        );
+                        println!("{doc_table} {id}: {path} has the wrong size or is not a PDF");
+                    } else if let Some(copy) = sqlx::query_scalar::<_, Option<Vec<u8>>>(&format!(
+                        "SELECT content FROM {doc_table} WHERE id = $1"
+                    ))
+                    .bind(id)
+                    .fetch_one(pool)
+                    .await?
+                    {
+                        if copy != bytes {
+                            problems += 1;
+                            println!("{doc_table} {id}: {path} differs from the database copy");
+                        }
                     }
                 }
             }
@@ -214,27 +212,31 @@ async fn clear_database_copies(pool: &PgPool, files: &FileStore) -> CliResult {
     let mut cleared = 0usize;
     let mut skipped = 0usize;
 
-    let documents = sqlx::query_as::<_, (i64, String)>(
-        "SELECT id, storage_path FROM application_documents WHERE storage_path IS NOT NULL AND content IS NOT NULL ORDER BY id",
-    )
-    .fetch_all(pool)
-    .await?;
-    for (id, path) in documents {
-        let copy = sqlx::query_scalar::<_, Option<Vec<u8>>>(
-            "SELECT content FROM application_documents WHERE id = $1",
-        )
-        .bind(id)
-        .fetch_one(pool)
+    for doc_table in ["application_documents", "applicant_documents"] {
+        let documents = sqlx::query_as::<_, (i64, String)>(&format!(
+            "SELECT id, storage_path FROM {doc_table} WHERE storage_path IS NOT NULL AND content IS NOT NULL ORDER BY id"
+        ))
+        .fetch_all(pool)
         .await?;
-        if copy.is_some() && files.read_blocking(&path).ok() == copy {
-            sqlx::query("UPDATE application_documents SET content = NULL WHERE id = $1")
+        for (id, path) in documents {
+            let copy = sqlx::query_scalar::<_, Option<Vec<u8>>>(&format!(
+                "SELECT content FROM {doc_table} WHERE id = $1"
+            ))
+            .bind(id)
+            .fetch_one(pool)
+            .await?;
+            if copy.is_some() && files.read_blocking(&path).ok() == copy {
+                sqlx::query(&format!(
+                    "UPDATE {doc_table} SET content = NULL WHERE id = $1"
+                ))
                 .bind(id)
                 .execute(pool)
                 .await?;
-            cleared += 1;
-        } else {
-            skipped += 1;
-            println!("application_documents {id}: file missing or different, database copy kept");
+                cleared += 1;
+            } else {
+                skipped += 1;
+                println!("{doc_table} {id}: file missing or different, database copy kept");
+            }
         }
     }
 

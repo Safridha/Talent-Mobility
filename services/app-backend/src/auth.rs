@@ -827,3 +827,234 @@ pub(super) async fn change_account_password(
     transaction.commit().await.map_err(internal_error)?;
     Ok(Json(json!({ "message": "Kata sandi berhasil diubah." })))
 }
+
+async fn fetch_applicant_documents_payload(
+    pool: &PgPool,
+    applicant_id: i64,
+) -> Result<(Vec<ApplicationDocumentSummary>, bool), ApiError> {
+    let documents = sqlx::query_as::<_, ApplicationDocumentSummary>(
+        "SELECT id, document_type, file_name, file_size FROM applicant_documents WHERE applicant_id = $1 ORDER BY created_at, id",
+    )
+    .bind(applicant_id)
+    .fetch_all(pool)
+    .await
+    .map_err(internal_error)?;
+    let has_applications = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM applications WHERE applicant_id = $1)",
+    )
+    .bind(applicant_id)
+    .fetch_one(pool)
+    .await
+    .map_err(internal_error)?;
+    Ok((documents, has_applications))
+}
+
+pub(super) async fn list_applicant_documents(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
+    let (data, has_applications) =
+        fetch_applicant_documents_payload(&state.pool, applicant_id).await?;
+    Ok(Json(json!({
+        "data": data,
+        "has_applications": has_applications,
+    })))
+}
+
+pub(super) async fn upload_applicant_documents(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
+    let mut uploads: Vec<(&'static str, String, Vec<u8>)> = Vec::new();
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| ApiError::BadRequest("Berkas tidak dapat dibaca."))?
+    {
+        let name = field.name().unwrap_or("").to_owned();
+        let document_type = match name.as_str() {
+            "cv" => "cv",
+            "cover_letter" => "cover_letter",
+            "certificate" => "certificate",
+            "supporting_document" | "document" | "documents" => "supporting_document",
+            _ => {
+                return Err(ApiError::BadRequest(
+                    "Formulir unggah berkas berisi kolom yang tidak dikenal.",
+                ));
+            }
+        };
+        if uploads.len() >= MAX_APPLICATION_DOCUMENTS {
+            return Err(ApiError::BadRequest(
+                "Maksimal 5 berkas PDF yang dapat disimpan di profil.",
+            ));
+        }
+        let file_name = field.file_name().unwrap_or_default().to_owned();
+        let content_type = field.content_type().unwrap_or_default().to_owned();
+        let content = field
+            .bytes()
+            .await
+            .map_err(|_| ApiError::BadRequest("Berkas tidak dapat dibaca."))?;
+        let file_name = validate_application_pdf(&file_name, &content_type, &content)?;
+        uploads.push((document_type, file_name, content.to_vec()));
+    }
+    if uploads.is_empty() {
+        return Err(ApiError::BadRequest(
+            "Pilih setidaknya satu berkas PDF untuk diunggah.",
+        ));
+    }
+
+    let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(applicant_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+    let existing_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = $1",
+    )
+    .bind(applicant_id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
+    if existing_count + uploads.len() as i64 > MAX_APPLICATION_DOCUMENTS as i64 {
+        return Err(ApiError::BadRequest(
+            "Maksimal 5 berkas PDF yang dapat disimpan di profil.",
+        ));
+    }
+
+    let has_cv_already = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM applicant_documents WHERE applicant_id = $1 AND document_type = 'cv')",
+    )
+    .bind(applicant_id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
+    let mut assigned_cv = has_cv_already;
+    let mut pending_files = PendingFiles::new(&state.files);
+    for (doc_type, file_name, content) in uploads {
+        let effective_type = if !assigned_cv {
+            assigned_cv = true;
+            "cv"
+        } else {
+            doc_type
+        };
+        let file_size = i32::try_from(content.len()).map_err(internal_error)?;
+        let storage_path = state
+            .files
+            .save("documents", "pdf", content.clone())
+            .await
+            .map_err(internal_error)?;
+        pending_files.add(storage_path.clone());
+        let database_copy = state.files.keep_db_copy().then_some(content);
+        sqlx::query(
+            "INSERT INTO applicant_documents (applicant_id, document_type, file_name, content_type, file_size, content, storage_path) VALUES ($1, $2, $3, 'application/pdf', $4, $5, $6)",
+        )
+        .bind(applicant_id)
+        .bind(effective_type)
+        .bind(file_name)
+        .bind(file_size)
+        .bind(database_copy)
+        .bind(storage_path)
+        .execute(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+    }
+    transaction.commit().await.map_err(internal_error)?;
+    pending_files.keep();
+
+    let (data, has_applications) =
+        fetch_applicant_documents_payload(&state.pool, applicant_id).await?;
+    Ok(Json(json!({
+        "message": "Berkas berhasil disimpan ke profil.",
+        "data": data,
+        "has_applications": has_applications,
+    })))
+}
+
+pub(super) async fn download_applicant_document(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(document_id): Path<i64>,
+) -> Result<Response, ApiError> {
+    let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
+    let document = sqlx::query_as::<_, (String, Option<Vec<u8>>, Option<String>)>(
+        "SELECT file_name, content, storage_path FROM applicant_documents WHERE id = $1 AND applicant_id = $2",
+    )
+    .bind(document_id)
+    .bind(applicant_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(internal_error)?
+    .ok_or(ApiError::NotFound("Berkas tidak ditemukan."))?;
+    let content = state
+        .files
+        .load(document.2.as_deref(), document.1)
+        .await
+        .map_err(internal_error)?;
+    let safe_name = document.0.replace(['"', '\\', '\r', '\n'], "_");
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CACHE_CONTROL, "private, no-store")
+        .header(CONTENT_TYPE, "application/pdf")
+        .header(
+            CONTENT_DISPOSITION,
+            format!("inline; filename=\"{safe_name}\""),
+        )
+        .header("x-content-type-options", "nosniff")
+        .body(Body::from(content))
+        .map_err(internal_error)
+}
+
+pub(super) async fn delete_applicant_document(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(document_id): Path<i64>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
+    let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(applicant_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+    let total_docs = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = $1",
+    )
+    .bind(applicant_id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
+    let has_applications = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM applications WHERE applicant_id = $1)",
+    )
+    .bind(applicant_id)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
+    if has_applications && total_docs <= 1 {
+        return Err(ApiError::Conflict(
+            "Anda tidak dapat menghapus berkas terakhir karena sudah memiliki lamaran terkirim. Unggah berkas pengganti terlebih dahulu.",
+        ));
+    }
+    let deleted =
+        sqlx::query("DELETE FROM applicant_documents WHERE id = $1 AND applicant_id = $2")
+            .bind(document_id)
+            .bind(applicant_id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(internal_error)?;
+    if deleted.rows_affected() == 0 {
+        return Err(ApiError::NotFound("Berkas tidak ditemukan."));
+    }
+    transaction.commit().await.map_err(internal_error)?;
+    let (data, has_applications) =
+        fetch_applicant_documents_payload(&state.pool, applicant_id).await?;
+    Ok(Json(json!({
+        "message": "Berkas berhasil dihapus dari profil.",
+        "data": data,
+        "has_applications": has_applications,
+    })))
+}

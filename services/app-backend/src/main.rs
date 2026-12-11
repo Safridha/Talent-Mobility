@@ -957,6 +957,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .delete(delete_account_avatar)
                 .layer(DefaultBodyLimit::max(MAX_PROFILE_PHOTO_BYTES + 64 * 1024)),
         )
+        .route(
+            "/api/account/documents",
+            get(list_applicant_documents)
+                .post(upload_applicant_documents)
+                .layer(DefaultBodyLimit::max(MAX_APPLICATION_BODY_BYTES)),
+        )
+        .route(
+            "/api/account/documents/{id}",
+            get(download_applicant_document).delete(delete_applicant_document),
+        )
         .route("/api/account/password", post(change_account_password))
         .route("/api/push/config", get(public_push_config))
         .route(

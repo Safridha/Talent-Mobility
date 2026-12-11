@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Camera, KeyRound, Trash2, UserRound, X } from 'lucide-react'
-import { apiRequest } from '../../api'
+import { ArrowLeft, Camera, Eye, FileText, KeyRound, Trash2, UploadCloud, UserRound } from 'lucide-react'
+import { apiDownload, apiRequest } from '../../api'
 import { AccountAvatar } from '../../components/account/AccountSettingsMenu'
 import PasswordInput from '../../components/PasswordInput'
 import PasswordRequirements from '../../components/PasswordRequirements'
 import { meetsPasswordRequirements } from '../../components/passwordValidation'
 import SuccessPopup from '../../components/SuccessPopup'
+import { PdfPreviewModal } from '../admin/PdfPreviewModal'
 import { prepareAvatar } from './prepareAvatar'
 import { EDUCATION_OPTIONS } from './employeeOptions'
 import { cleanNikInput, validateNik } from './nikValidation'
 import SearchableSelect from '../../components/SearchableSelect'
+
+const MAX_PROFILE_DOCUMENT_BYTES = 5 * 1024 * 1024
+const MAX_PROFILE_DOCUMENTS = 5
+
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 export function AccountSettingsPage({
   avatarUrl,
@@ -49,6 +60,14 @@ export function AccountSettingsPage({
   const [isSavingPhoto, setIsSavingPhoto] = useState(false)
   const [isSavingPassword, setIsSavingPassword] = useState(false)
   const photoInput = useRef(null)
+  const documentInput = useRef(null)
+  const [profileDocuments, setProfileDocuments] = useState([])
+  const [hasApplications, setHasApplications] = useState(false)
+  const [isLoadingDocuments, setIsLoadingDocuments] = useState(isApplicant)
+  const [isUploadingDocuments, setIsUploadingDocuments] = useState(false)
+  const [deletingDocumentId, setDeletingDocumentId] = useState(null)
+  const [documentError, setDocumentError] = useState('')
+  const [previewDocument, setPreviewDocument] = useState(null)
 
   function applyEmployeeProfile(profile) {
     setDivisionId(profile.division_id ? String(profile.division_id) : '')
@@ -66,6 +85,18 @@ export function AccountSettingsPage({
     apiRequest('/account/employee-master')
       .then((response) => { if (active) setMaster({ bureaus: [], ...response }) })
       .catch(() => { if (active) setMasterError('Daftar biro / bengkel belum dapat dimuat. Muat ulang halaman; jika masih gagal, hubungi administrator.') })
+    apiRequest('/account/documents')
+      .then((response) => {
+        if (!active) return
+        setProfileDocuments(Array.isArray(response?.data) ? response.data : [])
+        setHasApplications(Boolean(response?.has_applications))
+      })
+      .catch((requestError) => {
+        if (active) setDocumentError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setIsLoadingDocuments(false)
+      })
     return () => { active = false }
   }, [isApplicant])
 
@@ -199,6 +230,71 @@ export function AccountSettingsPage({
       setError(requestError.message)
     } finally {
       setIsSavingPhoto(false)
+    }
+  }
+
+  async function uploadDocuments(event) {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (!files.length) return
+    setDocumentError('')
+    setNotice('')
+    if (profileDocuments.length + files.length > MAX_PROFILE_DOCUMENTS) {
+      setDocumentError(`Maksimal ${MAX_PROFILE_DOCUMENTS} berkas PDF yang dapat disimpan di profil.`)
+      return
+    }
+    if (files.some((file) => file.size > MAX_PROFILE_DOCUMENT_BYTES || !file.name.toLowerCase().endsWith('.pdf'))) {
+      setDocumentError('Setiap berkas harus berupa PDF dengan ukuran maksimal 5 MB.')
+      return
+    }
+    setIsUploadingDocuments(true)
+    try {
+      const formData = new FormData()
+      files.forEach((file) => formData.append('document', file))
+      const response = await apiRequest('/account/documents', {
+        method: 'POST',
+        body: formData,
+      })
+      setProfileDocuments(Array.isArray(response?.data) ? response.data : [])
+      setHasApplications(Boolean(response?.has_applications))
+      setNotice(response?.message || 'Berkas berhasil disimpan ke profil.')
+    } catch (requestError) {
+      setDocumentError(requestError.message)
+    } finally {
+      setIsUploadingDocuments(false)
+    }
+  }
+
+  async function deleteDocument(doc) {
+    setDocumentError('')
+    setNotice('')
+    setDeletingDocumentId(doc.id)
+    try {
+      const response = await apiRequest(`/account/documents/${doc.id}`, { method: 'DELETE' })
+      setProfileDocuments(Array.isArray(response?.data) ? response.data : [])
+      setHasApplications(Boolean(response?.has_applications))
+      setNotice(response?.message || 'Berkas berhasil dihapus.')
+    } catch (requestError) {
+      setDocumentError(requestError.message)
+    } finally {
+      setDeletingDocumentId(null)
+    }
+  }
+
+  async function downloadDocument(doc) {
+    setDocumentError('')
+    try {
+      const blob = await apiDownload(`/account/documents/${doc.id}`, {})
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = doc.file_name
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (requestError) {
+      setDocumentError(requestError.message)
     }
   }
 
@@ -385,6 +481,84 @@ export function AccountSettingsPage({
                 {isSavingProfile ? 'Menyimpan...' : 'Simpan profil'}
               </button>
             </form>
+            {isApplicant && (
+              <section aria-labelledby="account-documents-title" className="account-documents-section">
+                <div className="account-documents-header">
+                  <div>
+                    <h2 id="account-documents-title"><FileText aria-hidden="true" size={18} /> CV &amp; Portofolio (Berkas Lamaran)</h2>
+                    <p>
+                      Unggah CV atau berkas pendukung (PDF, maks. {MAX_PROFILE_DOCUMENTS} berkas, maks. 5 MB/berkas).
+                      Berkas di sini otomatis dipakai untuk seluruh lamaran Anda — jika Anda memperbarui berkas di sini, detail lamaran Anda ikut terbarui otomatis.
+                    </p>
+                  </div>
+                  <input
+                    accept=".pdf,application/pdf"
+                    aria-label="Unggah berkas PDF ke profil"
+                    className="account-photo-input"
+                    multiple
+                    onChange={(event) => void uploadDocuments(event)}
+                    ref={documentInput}
+                    type="file"
+                  />
+                  <button
+                    className="admin-small-button"
+                    disabled={isUploadingDocuments || profileDocuments.length >= MAX_PROFILE_DOCUMENTS}
+                    onClick={() => documentInput.current?.click()}
+                    type="button"
+                  >
+                    <UploadCloud aria-hidden="true" size={15} />{' '}
+                    {isUploadingDocuments ? 'Mengunggah...' : 'Unggah PDF'}
+                  </button>
+                </div>
+
+                {isLoadingDocuments ? (
+                  <p className="account-settings-hint">Memuat berkas profil...</p>
+                ) : profileDocuments.length > 0 ? (
+                  <ul className="account-document-list">
+                    {profileDocuments.map((doc) => {
+                      const cannotDeleteLast = hasApplications && profileDocuments.length <= 1
+                      return (
+                        <li className="account-document-item" key={doc.id}>
+                          <div className="account-document-meta">
+                            <strong>{doc.file_name}</strong>
+                            <span>{doc.document_type === 'cv' ? 'CV' : 'Berkas pendukung'}{formatFileSize(doc.file_size) ? ` · ${formatFileSize(doc.file_size)}` : ''}</span>
+                          </div>
+                          <div className="account-document-actions">
+                            <button
+                              className="admin-small-button"
+                              onClick={() => setPreviewDocument(doc)}
+                              type="button"
+                            >
+                              <Eye aria-hidden="true" size={14} /> Lihat
+                            </button>
+                            <button
+                              className="admin-small-button danger"
+                              disabled={deletingDocumentId === doc.id || cannotDeleteLast}
+                              onClick={() => void deleteDocument(doc)}
+                              title={cannotDeleteLast ? 'Unggah berkas pengganti terlebih dahulu sebelum menghapus berkas terakhir karena Anda sudah memiliki lamaran terkirim' : undefined}
+                              type="button"
+                            >
+                              <Trash2 aria-hidden="true" size={14} /> {deletingDocumentId === doc.id ? 'Menghapus...' : 'Hapus'}
+                            </button>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                ) : (
+                  <p className="account-document-empty">
+                    Belum ada berkas PDF di profil. Unggah minimal 1 berkas (CV / Portofolio) agar dapat mengirim lamaran.
+                  </p>
+                )}
+
+                {hasApplications && profileDocuments.length === 1 && (
+                  <p className="account-settings-hint">
+                    Untuk mengganti berkas terakhir, unggah berkas PDF baru terlebih dahulu lalu hapus berkas lama.
+                  </p>
+                )}
+                {documentError && <p className="login-error" role="alert">{documentError}</p>}
+              </section>
+            )}
             </>
           )}
           {section === 'security' && (
@@ -409,6 +583,16 @@ export function AccountSettingsPage({
       )}
       {error && <p className="login-error" role="alert">{error}</p>}
       <SuccessPopup message={notice} onClose={setNotice} />
+      {previewDocument && (
+        <PdfPreviewModal
+          fileName={previewDocument.file_name}
+          key={previewDocument.id}
+          loadBlob={(onProgress) => apiDownload(`/account/documents/${previewDocument.id}`, { onProgress })}
+          onClose={() => setPreviewDocument(null)}
+          onDownload={() => void downloadDocument(previewDocument)}
+          title={previewDocument.document_type === 'cv' ? 'CV' : 'Berkas pendukung'}
+        />
+      )}
     </section>
   )
 }

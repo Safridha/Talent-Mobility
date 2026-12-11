@@ -78,7 +78,7 @@ pub(crate) async fn process_deletion_queue(
     for path in queued {
         // A path that is referenced again (should be impossible: paths are unique ULIDs) is kept.
         let still_referenced = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT 1 FROM application_documents WHERE storage_path = $1) OR EXISTS (SELECT 1 FROM applicants WHERE profile_photo_path = $1) OR EXISTS (SELECT 1 FROM admins WHERE profile_photo_path = $1)",
+            "SELECT EXISTS (SELECT 1 FROM application_documents WHERE storage_path = $1) OR EXISTS (SELECT 1 FROM applicant_documents WHERE storage_path = $1) OR EXISTS (SELECT 1 FROM applicants WHERE profile_photo_path = $1) OR EXISTS (SELECT 1 FROM admins WHERE profile_photo_path = $1)",
         )
         .bind(&path)
         .fetch_one(pool)
@@ -119,6 +119,13 @@ pub(crate) async fn sweep_orphans(
     referenced.extend(
         sqlx::query_scalar::<_, String>(
             "SELECT storage_path FROM application_documents WHERE storage_path IS NOT NULL",
+        )
+        .fetch_all(pool)
+        .await?,
+    );
+    referenced.extend(
+        sqlx::query_scalar::<_, String>(
+            "SELECT storage_path FROM applicant_documents WHERE storage_path IS NOT NULL",
         )
         .fetch_all(pool)
         .await?,
