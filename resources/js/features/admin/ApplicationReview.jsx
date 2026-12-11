@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Building2, CalendarDays, Download, Eye, FileText, Mail, MapPin, Paperclip, Save, UserRound, X } from 'lucide-react'
+import { ArrowRight, Building2, CalendarDays, Download, Eye, FileText, History, Mail, MapPin, MessageSquareText, Paperclip, Save, UserRound, X } from 'lucide-react'
 import { apiDownload } from '../../api'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import SearchableSelect from '../../components/SearchableSelect'
@@ -37,6 +37,7 @@ export function ApplicationReview({
   const [downloadingDocumentId, setDownloadingDocumentId] = useState(null)
   const [previewFile, setPreviewFile] = useState(null)
   const documents = application.documents ?? []
+  const reviewHistory = application.review_history ?? []
   const statusLabel = statusName(application.status)
   const statusChanged = status !== application.status
   const submittedAt = new Date(application.created_at)
@@ -164,26 +165,60 @@ export function ApplicationReview({
             </div>
           </section>
 
-          <section className="application-review-section">
-            <h3>Riwayat status dan komentar</h3>
-            <ol className="application-event-list">
-              <li><strong>Lamaran dikirim</strong><time dateTime={application.created_at}>{submittedAtLabel}</time></li>
-              {(application.review_history ?? []).map((event) => (
-                <li key={event.id}>
-                  <strong>{event.kind === 'comment' ? 'Komentar untuk pelamar' : `${statusName(event.previous_status)} → ${statusName(event.new_status)}`}</strong>
-                  <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })}{event.author_name ? ` · ${event.author_name}` : ''}</time>
-                  {event.reason && <div><ApplicationText text={event.reason} /></div>}
-                </li>
-              ))}
+          <section className="application-review-section application-review-history-section">
+            <h3><History aria-hidden="true" size={17} /> Riwayat status &amp; komentar <span className="application-review-count">{reviewHistory.length + 1} aktivitas</span></h3>
+            <ol className="application-review-history">
+              <li className="application-review-history-entry is-submitted">
+                <span aria-hidden="true" className="application-review-history-icon"><FileText size={15} /></span>
+                <div className="application-review-history-body">
+                  <div className="application-review-history-heading">
+                    <strong>Lamaran dikirim</strong>
+                    <time dateTime={application.created_at}>{submittedAtLabel}</time>
+                  </div>
+                  <span className="application-review-history-actor"><UserRound aria-hidden="true" size={14} />Pelamar</span>
+                </div>
+              </li>
+              {reviewHistory.map((event) => {
+                const isComment = event.kind === 'comment'
+                return (
+                  <li className={`application-review-history-entry ${isComment ? 'is-comment' : 'is-status'}`} key={event.id}>
+                    <span aria-hidden="true" className="application-review-history-icon">
+                      {isComment ? <MessageSquareText size={15} /> : <History size={15} />}
+                    </span>
+                    <div className="application-review-history-body">
+                      <div className="application-review-history-heading">
+                        {isComment ? (
+                          <strong>Komentar untuk pelamar</strong>
+                        ) : (
+                          <span className="application-review-status-transition">
+                            <span className={`status-pill status-${event.previous_status}`}>{statusName(event.previous_status)}</span>
+                            <ArrowRight aria-hidden="true" size={14} />
+                            <span className={`status-pill status-${event.new_status}`}>{statusName(event.new_status)}</span>
+                          </span>
+                        )}
+                        <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })}</time>
+                      </div>
+                      <span className="application-review-history-actor"><UserRound aria-hidden="true" size={14} />{event.author_name || 'Tim seleksi'}</span>
+                      {event.reason && <div className="application-review-history-reason"><ApplicationText text={event.reason} /></div>}
+                    </div>
+                  </li>
+                )
+              })}
             </ol>
           </section>
 
           {Boolean(application.other_applications?.length) && (
-            <section className="application-review-section">
-              <h3>Lamaran lain di batch ini ({application.other_applications.length})</h3>
-              <ul className="application-related-list">
+            <section className="application-review-section application-review-batch-section">
+              <h3><Building2 aria-hidden="true" size={17} /> Lamaran lain di batch ini <span className="application-review-count">{application.other_applications.length} lamaran</span></h3>
+              <ul className="application-review-batch-list">
                 {application.other_applications.map((entry, index) => (
-                  <li key={index}><span>{entry.target_label}</span><span className={`status-pill status-${entry.status}`}>{statusName(entry.status)}</span>{entry.chosen_at && <span className="application-choice-chip">Dipilih pelamar</span>}</li>
+                  <li key={index}>
+                    <span className="application-review-batch-target"><Building2 aria-hidden="true" size={16} />{entry.target_label}</span>
+                    <span className="application-review-batch-meta">
+                      <span className={`status-pill status-${entry.status}`}>{statusName(entry.status)}</span>
+                      {entry.chosen_at && <span className="application-choice-chip">Dipilih pelamar</span>}
+                    </span>
+                  </li>
                 ))}
               </ul>
             </section>
