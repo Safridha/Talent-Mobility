@@ -350,27 +350,103 @@ export function AccountListManager({
     }))
   }
 
-  function findMatchingScopeId(items, name) {
-    const target = (name || '').trim().toLocaleLowerCase('id')
-    if (!target) return ''
-    const match = items.find((item) => item.name.trim().toLocaleLowerCase('id') === target)
-    return match ? String(match.id) : ''
+  function normalizeOrgText(value) {
+    return String(value || '')
+      .toLocaleLowerCase('id')
+      .replace(/\bdan\b/g, '&')
+      .replace(/[^a-z0-9&]+/g, ' ')
+      .replace(/\s*&\s*/g, '&')
+      .trim()
+  }
+
+  function stripParentheses(value) {
+    return String(value || '').replace(/\([^)]*\)/g, ' ')
+  }
+
+  function extractParenthetical(value) {
+    const matches = [...String(value || '').matchAll(/\(([^)]+)\)/g)]
+    return matches.map((match) => match[1])
+  }
+
+  function inferGrantRole(positionTitle) {
+    const title = String(positionTitle || '').trim().toLocaleLowerCase('id')
+    if (!title) return ''
+    if (/^(plt\.?|pjs\.?|pj\.?)?\s*(kepala\s+divisi|kadiv)\b/.test(title)) return 'division_head'
+    if (/^(plt\.?|pjs\.?|pj\.?)?\s*(kepala\s+departemen|kadep|kadept|ka\.?\s*dep)\b/.test(title)) return 'department_head'
+    return ''
+  }
+
+  function matchesOrgName(itemName, candidateName) {
+    const normItem = normalizeOrgText(itemName)
+    const normCand = normalizeOrgText(candidateName)
+    if (!normItem || !normCand) return false
+    if (normItem === normCand) return true
+    if (normalizeOrgText(stripParentheses(itemName)) === normalizeOrgText(stripParentheses(candidateName))) return true
+    const strippedCand = normCand.replace(/^(divisi|departemen)\s+/, '')
+    const strippedItem = normItem.replace(/^(divisi|departemen)\s+/, '')
+    if (strippedCand && strippedItem && (strippedItem === strippedCand || strippedItem.includes(strippedCand) || strippedCand.includes(strippedItem))) {
+      // Ensure trailing numbers like "1" vs "2" match when present.
+      const candNum = strippedCand.match(/\b(\d+)$/)?.[1] || ''
+      const itemNum = strippedItem.match(/\b(\d+)$/)?.[1] || ''
+      if (candNum === itemNum) return true
+    }
+    for (const paren of extractParenthetical(itemName)) {
+      const normParen = normalizeOrgText(paren)
+      if (!normParen) continue
+      const candNum = strippedCand.match(/\b(\d+)$/)?.[1] || ''
+      const itemNum = strippedItem.match(/\b(\d+)$/)?.[1] || ''
+      if (candNum === itemNum && strippedCand.includes(normParen)) return true
+    }
+    return false
+  }
+
+  function findMatchingDivisionId(account) {
+    const candidates = [
+      account?.division_name,
+      String(account?.position_title || '').replace(/^(plt\.?|pjs\.?|pj\.?)?\s*(kepala\s+divisi|kadiv)\s*/i, ''),
+    ].filter(Boolean)
+    for (const candidate of candidates) {
+      const match = divisions.find((division) => matchesOrgName(division.name, candidate))
+      if (match) return String(match.id)
+    }
+    return ''
+  }
+
+  function findMatchingDepartmentId(account) {
+    const matchedDivId = findMatchingDivisionId(account)
+    const scopedDepartments = matchedDivId
+      ? departments.filter((department) => String(department.division_id) === matchedDivId)
+      : departments
+    const candidates = [
+      account?.department_name,
+      String(account?.position_title || '').replace(/^(plt\.?|pjs\.?|pj\.?)?\s*(kepala\s+departemen|kadep|kadept|ka\.?\s*dep)\s*/i, ''),
+    ].filter(Boolean)
+    for (const pool of [scopedDepartments, departments]) {
+      for (const candidate of candidates) {
+        const match = pool.find((department) => matchesOrgName(department.name, candidate))
+        if (match) return String(match.id)
+      }
+    }
+    return ''
   }
 
   function openGrantAdminModal(account) {
     setOpenActionMenu(null)
     setGrantingAccount(account)
     setGrantError('')
+    const detectedRole = inferGrantRole(account.position_title)
+    const suggestedDivisionId = detectedRole === 'division_head' ? findMatchingDivisionId(account) : ''
+    const suggestedDepartmentId = detectedRole === 'department_head' ? findMatchingDepartmentId(account) : ''
     setGrantForm({
       ...emptyAccountForm(),
       name: account.name || '',
       employee_number: account.employee_number || '',
       email: account.email || '',
-      admin_role: '',
-      division_id: '',
-      department_id: '',
+      admin_role: detectedRole,
+      division_id: suggestedDivisionId,
+      department_id: suggestedDepartmentId,
       bureau_id: '',
-      permissions: [],
+      permissions: detectedRole ? permissionsForRole(detectedRole) : [],
     })
   }
 
@@ -382,10 +458,10 @@ export function AccountListManager({
 
   function selectGrantRole(adminRole) {
     const suggestedDivisionId = adminRole === 'division_head'
-      ? findMatchingScopeId(divisions, grantingAccount?.division_name)
+      ? findMatchingDivisionId(grantingAccount)
       : ''
     const suggestedDepartmentId = adminRole === 'department_head'
-      ? findMatchingScopeId(departments, grantingAccount?.department_name)
+      ? findMatchingDepartmentId(grantingAccount)
       : ''
     setGrantForm((current) => ({
       ...current,
