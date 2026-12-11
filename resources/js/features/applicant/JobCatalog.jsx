@@ -18,6 +18,7 @@ import { useAccountAvatar } from '../account/useAccountAvatar.ts'
 import ApplicantApplicationProgress from './ApplicantApplicationProgress'
 import { AnnouncementResults, ApplicationChoiceDialog, VacanciesClosed } from './ApplicationAnnouncement'
 import { groupApplicationBatches } from './applicationChoices'
+import { getBureauTargetLabel } from './jobTargetLabels'
 import ApplicationText from '../applications/ApplicationText'
 import BatchBanner from '../batches/BatchBanner'
 import { formatBatchDate } from '../batches/batchFormat'
@@ -235,7 +236,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
     })
     .map((bureau) => ({
       key: `bureau:${bureau.id}`,
-      label: `${bureau.unit_type === 'bengkel' ? 'Bengkel' : 'Biro'} - ${bureau.name}`,
+      label: getBureauTargetLabel(bureau),
     })), [departmentId, divisionId, organization.bureaus, organization.departments])
   const directTargets = useMemo(() => {
     const matchedDepartments = organization.departments.filter((department) => (
@@ -262,7 +263,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
             target_level: 'bureau',
             division: division?.name || '',
             department: department?.name || '',
-            unit: `${bureau.unit_type === 'bengkel' ? 'Bengkel' : 'Biro'} - ${bureau.name}`,
+            unit: getBureauTargetLabel(bureau),
             description: (bureau.description || '').trim(),
           }
         })
@@ -291,7 +292,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
           target_level: 'bureau',
           division: division?.name || '',
           department: department.name,
-          unit: `${bureau.unit_type === 'bengkel' ? 'Bengkel' : 'Biro'} - ${bureau.name}`,
+          unit: getBureauTargetLabel(bureau),
           description: (bureau.description || '').trim(),
         }))
       return department.is_vacancy_unit ? [departmentTarget, ...bureauTargets] : bureauTargets

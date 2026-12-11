@@ -1,9 +1,14 @@
 use super::*;
 
 const APPLICATION_TARGET_JOINS: &str = "LEFT JOIN job_postings AS target_job ON target_job.id = applications.job_id LEFT JOIN departments AS target_department ON target_department.id = applications.target_department_id LEFT JOIN divisions AS target_division ON target_division.id = target_department.division_id LEFT JOIN bureaus AS target_bureau ON target_bureau.id = applications.target_bureau_id LEFT JOIN application_batches ON application_batches.id = applications.batch_id";
-const APPLICATION_TARGET_LABEL: &str = "CASE WHEN target_job.id IS NOT NULL THEN CONCAT_WS(' / ', target_job.division, target_job.department, NULLIF(target_job.unit, '')) ELSE CONCAT_WS(' / ', target_division.name, target_department.name, CASE WHEN target_bureau.id IS NOT NULL THEN CONCAT(CASE target_bureau.unit_type WHEN 'bengkel' THEN 'Bengkel' ELSE 'Biro' END, ' - ', target_bureau.name) END) END";
+fn application_target_label_sql() -> String {
+    let bureau_label = bureau_target_label_sql("target_bureau");
+    format!("CASE WHEN target_job.id IS NOT NULL THEN CONCAT_WS(' / ', target_job.division, target_job.department, NULLIF(target_job.unit, '')) ELSE CONCAT_WS(' / ', target_division.name, target_department.name, CASE WHEN target_bureau.id IS NOT NULL THEN {bureau_label} END) END")
+}
+
 fn application_target_fields() -> String {
-    format!("applications.job_id, COALESCE(target_job.title, target_bureau.name, target_department.name) AS job_title, CASE WHEN target_job.id IS NOT NULL THEN CONCAT('job:', target_job.id) ELSE CONCAT('direct:', applications.target_department_id, ':', COALESCE(applications.target_bureau_id::text, '')) END AS target_key, COALESCE(target_job.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN target_department.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, {APPLICATION_TARGET_LABEL} AS target_label, applications.position_description")
+    let target_label = application_target_label_sql();
+    format!("applications.job_id, COALESCE(target_job.title, target_bureau.name, target_department.name) AS job_title, CASE WHEN target_job.id IS NOT NULL THEN CONCAT('job:', target_job.id) ELSE CONCAT('direct:', applications.target_department_id, ':', COALESCE(applications.target_bureau_id::text, '')) END AS target_key, COALESCE(target_job.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN target_department.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, {target_label} AS target_label, applications.position_description")
 }
 
 pub(super) async fn admin_list_notifications(
@@ -13,8 +18,9 @@ pub(super) async fn admin_list_notifications(
     let admin = authorized_admin_context(&state.pool, &headers).await?;
     admin.require_permission(APPLICATIONS_VIEW)?;
     let scope_filter = "($2 IN ('super_admin', 'admin') OR ($2 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $3) OR ($2 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $4))";
+    let target_label = application_target_label_sql();
     let data = sqlx::query_as::<_, AdminApplicationNotification>(&format!(
-        "SELECT notifications.id, applications.public_id AS application_id, applications.job_id, COALESCE(target_job.title, target_bureau.name, target_department.name) AS job_title, {APPLICATION_TARGET_LABEL} AS target_label, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(target_job.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN target_department.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, notifications.created_at::text AS created_at, notifications.read_at::text AS read_at FROM admin_application_notifications AS notifications JOIN applications ON applications.id = notifications.application_id JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE notifications.admin_id = $1 AND {scope_filter} ORDER BY notifications.created_at DESC, notifications.id DESC LIMIT 50"
+        "SELECT notifications.id, applications.public_id AS application_id, applications.job_id, COALESCE(target_job.title, target_bureau.name, target_department.name) AS job_title, {target_label} AS target_label, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(target_job.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN target_department.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, notifications.created_at::text AS created_at, notifications.read_at::text AS read_at FROM admin_application_notifications AS notifications JOIN applications ON applications.id = notifications.application_id JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE notifications.admin_id = $1 AND {scope_filter} ORDER BY notifications.created_at DESC, notifications.id DESC LIMIT 50"
     ))
     .bind(admin.id)
     .bind(&admin.admin_role)
@@ -199,8 +205,9 @@ pub(super) async fn admin_get_application(
     .await
     .map_err(internal_error)?;
     // Only return the decision summary for other targets, even if the admin cannot open them.
+    let target_label = application_target_label_sql();
     let other_applications = sqlx::query_as::<_, RelatedApplication>(&format!(
-        "SELECT {APPLICATION_TARGET_LABEL} AS target_label, applications.status, applications.chosen_at::text AS chosen_at
+        "SELECT {target_label} AS target_label, applications.status, applications.chosen_at::text AS chosen_at
          FROM applications {APPLICATION_TARGET_JOINS}
          WHERE applications.applicant_id = $1 AND applications.id <> $2
            AND applications.batch_id IS NOT DISTINCT FROM $3
@@ -477,7 +484,7 @@ mod tests {
                  (9202, 9101, 'Sekretariat Divisi Uji A', TRUE, TRUE),
                  (9203, 9102, 'Departemen Teknik', TRUE, FALSE);
              INSERT INTO bureaus (id, department_id, name, unit_type, is_vacancy_unit)
-                 VALUES (9301, 9201, 'Las', 'bengkel', TRUE);
+                 VALUES (9301, 9201, 'Bengkel Las', 'bengkel', TRUE);
              INSERT INTO admins (id, name, admin_role, division_id, department_id, password_hash) VALUES
                  (9400, 'Super Admin Uji', 'super_admin', NULL, NULL, 'hash'),
                  (9401, 'Kadiv A', 'division_head', 9101, NULL, 'hash'),
@@ -528,7 +535,7 @@ mod tests {
             (
                 9201,
                 Some(9301),
-                "Divisi Uji A / Departemen Teknik / Bengkel - Las",
+                "Divisi Uji A / Departemen Teknik / Bengkel Las",
             ),
             (9202, None, "Divisi Uji A / Sekretariat Divisi Uji A"),
             (9203, None, "Divisi Uji B / Departemen Teknik"),

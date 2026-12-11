@@ -86,6 +86,12 @@ const MAX_LOGIN_FAILURES: i32 = 5;
 const LOGIN_LOCKOUT_MINUTES: i32 = 15;
 const SESSION_COOKIE_NAME: &str = "tm_session";
 
+fn bureau_target_label_sql(alias: &str) -> String {
+    format!(
+        "CASE WHEN ({alias}.unit_type = 'bengkel' AND {alias}.name ~* '^Bengkel[[:space:]]+') OR ({alias}.unit_type = 'biro' AND {alias}.name ~* '^Biro[[:space:]]+') THEN {alias}.name ELSE CONCAT(CASE {alias}.unit_type WHEN 'bengkel' THEN 'Bengkel' ELSE 'Biro' END, ' - ', {alias}.name) END"
+    )
+}
+
 #[derive(Debug)]
 enum ApiError {
     BadRequest(&'static str),
