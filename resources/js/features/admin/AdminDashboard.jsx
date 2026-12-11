@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Bell, Building2, CalendarDays, CalendarRange, CheckCheck, CheckCircle2, Clock, Database, Eye, FileText, Inbox, Layers, LayoutGrid, MessageSquare, Palette, Search, ShieldCheck, Users, X, XCircle } from 'lucide-react'
+import { ArrowRight, Bell, Building2, CalendarDays, CalendarRange, Check, CheckCheck, CheckCircle2, Clock, Database, Eye, FileText, Inbox, Layers, LayoutGrid, MessageSquare, Palette, Search, ShieldCheck, Users, X, XCircle } from 'lucide-react'
 import { apiDownload, apiRequest } from '../../api'
 import Brand from '../../components/Brand'
 import AccountSettingsMenu from '../../components/account/AccountSettingsMenu'
@@ -743,7 +743,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
             {isLoading ? <AdminTableSkeleton columns={7} label="Memuat lamaran masuk" rows={6} /> : filteredApplications.length ? (
               <div className="admin-table-scroll">
                 <table className="admin-table application-table">
-                  <thead><tr><th>BATCH / WAKTU</th><th>NIP &amp; NAMA</th><th>UNIT ASAL</th><th>UNIT DITUJU</th><th>PENDIDIKAN</th><th>STATUS TAHAPAN</th><th>AKSI</th></tr></thead>
+                  <thead><tr><th>BATCH / WAKTU</th><th>NIP &amp; NAMA</th><th>UNIT ASAL</th><th>UNIT DITUJU</th><th>PENDIDIKAN</th><th>KEPUTUSAN ADMIN/UNIT</th><th>AKSI</th></tr></thead>
                   <tbody>
                     {pageApplications.map((application) => {
                       const rawId = String(application.id)
@@ -759,7 +759,12 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
                           <td>{application.origin_division || application.current_unit || '-'}<span className="admin-table-subtext">{application.origin_unit || application.current_position || ''}</span></td>
                           <td className="position-name">{application.target_label || application.job_title}{application.job_id && <span className="admin-table-subtext">Riwayat lowongan lama</span>}</td>
                           <td>{application.education_level || '-'}<span className="admin-table-subtext">{application.study_field || ''}</span></td>
-                          <td><span className={`status-pill status-${application.status}`}>{applicationStatusOptions.find((status) => status.value === application.status)?.label || application.status}</span></td>
+                          <td>
+                            <div className="admin-application-outcomes">
+                              <span className={`status-pill status-${application.status}`}>{applicationStatusOptions.find((status) => status.value === application.status)?.label || application.status}</span>
+                              {application.chosen_at && <span className="admin-application-choice-chip"><Check aria-hidden="true" size={13} /> Pilihan pelamar: unit ini</span>}
+                            </div>
+                          </td>
                           <td>
                             <div className="application-row-actions">
                               <button className="admin-small-button application-review-button" onClick={() => void openApplication(application.id)} type="button"><Eye aria-hidden="true" size={15} />Tinjau</button>

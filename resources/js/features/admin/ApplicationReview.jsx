@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { ArrowRight, Building2, CalendarDays, ChevronRight, Download, Eye, FileText, History, Mail, MapPin, MessageSquareText, Save, UserRound, X } from 'lucide-react'
+import { ArrowRight, Building2, CalendarDays, Check, ChevronRight, ClipboardCheck, Download, Eye, FileText, History, Mail, MapPin, MessageSquareText, Save, UserRound, X } from 'lucide-react'
 import { apiDownload } from '../../api'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import SearchableSelect from '../../components/SearchableSelect'
@@ -56,7 +56,13 @@ export function ApplicationReview({
   const reasonRef = useRef(null)
   const documents = application.documents ?? []
   const reviewHistory = application.review_history ?? []
-  const statusLabel = statusName(application.status)
+  const otherApplications = application.other_applications ?? []
+  const selectedApplication = application.chosen_at ? application : otherApplications.find((entry) => entry.chosen_at)
+  const hasAcceptance = application.status === 'accepted' || otherApplications.some((entry) => entry.status === 'accepted')
+  const selectionLabel = selectedApplication
+    ? (application.chosen_at ? 'Memilih unit ini' : 'Memilih unit lain')
+    : (hasAcceptance ? 'Belum mengonfirmasi pilihan' : 'Belum ada unit yang menerima')
+  const decision = reviewHistory.findLast((event) => event.kind === 'status' && event.new_status === application.status)
   const statusChanged = status !== application.status
   const submittedAtLabel = formatApplicationTime(application.created_at)
   const viewingDetail = activeTab === 'detail'
@@ -128,9 +134,7 @@ export function ApplicationReview({
           <h2 id="application-review-title">{application.applicant_name}</h2>
           <p>Lamaran untuk <strong>{application.target_label || application.job_title}</strong></p>
           <div className="application-review-summary">
-            <span className={`status-pill status-${application.status}`}>{statusLabel}</span>
-            {application.chosen_at && <span className="application-choice-chip">Dipilih pelamar</span>}
-            <span><CalendarDays aria-hidden="true" size={15} /> {submittedAtLabel}</span>
+            <span><CalendarDays aria-hidden="true" size={15} /> Dikirim {submittedAtLabel}</span>
           </div>
         </header>
 
@@ -154,6 +158,24 @@ export function ApplicationReview({
         </div>
 
         <div aria-labelledby={`${tabsId}-detail-tab`} className="application-review-content" hidden={!viewingDetail} role="tabpanel">
+          <dl className="application-review-outcomes">
+            <div>
+              <dt><ClipboardCheck aria-hidden="true" size={17} /> Keputusan admin/unit</dt>
+              <dd><span className={`status-pill status-${application.status}`}>{statusName(application.status)}</span></dd>
+              {decision?.author_name && <dd className="application-review-outcome-meta">Diputuskan oleh {decision.author_name}</dd>}
+            </div>
+            <div className="application-review-outcome-choice">
+              <dt><UserRound aria-hidden="true" size={17} /> Pilihan pelamar</dt>
+              <dd className="application-review-outcome-state">{selectionLabel}</dd>
+              {selectedApplication && (
+                <dd className="application-review-outcome-meta">
+                  {selectedApplication !== application && <span>{selectedApplication.target_label}</span>}
+                  <time dateTime={selectedApplication.chosen_at}>{formatApplicationTime(selectedApplication.chosen_at)}</time>
+                </dd>
+              )}
+            </div>
+          </dl>
+
           <ReviewSection title="Informasi pelamar & lamaran">
             <div className="application-review-details-grid">
               <div>
@@ -206,15 +228,19 @@ export function ApplicationReview({
             </div>
           </ReviewSection>
 
-          {Boolean(application.other_applications?.length) && (
-            <ReviewSection summary={`${application.other_applications.length} lamaran`} title="Lamaran lain di batch ini">
+          {otherApplications.length > 0 && (
+            <ReviewSection summary={`${otherApplications.length} lamaran`} title="Lamaran lain di batch ini">
               <ul className="application-review-batch-list">
-                {application.other_applications.map((entry, index) => (
+                {otherApplications.map((entry, index) => (
                   <li key={index}>
                     <span className="application-review-batch-target"><Building2 aria-hidden="true" size={16} />{entry.target_label}</span>
                     <span className="application-review-batch-meta">
                       <span className={`status-pill status-${entry.status}`}>{statusName(entry.status)}</span>
-                      {entry.chosen_at && <span className="application-choice-chip">Dipilih pelamar</span>}
+                      {entry.chosen_at ? (
+                        <span className="admin-application-choice-chip"><Check aria-hidden="true" size={13} /> Pilihan pelamar: unit ini</span>
+                      ) : entry.status === 'accepted' && selectedApplication && (
+                        <span className="application-review-batch-choice">Pilihan pelamar: unit lain</span>
+                      )}
                     </span>
                   </li>
                 ))}
