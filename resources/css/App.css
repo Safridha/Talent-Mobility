@@ -2783,10 +2783,15 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
 
 .account-documents-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
   flex-wrap: wrap;
+}
+
+.account-documents-copy {
+  flex: 1 1 280px;
+  min-width: 0;
 }
 
 .account-documents-header h2 {
@@ -2801,7 +2806,42 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
   margin: 0;
   font-size: 0.84rem;
   color: var(--muted, #5c6c84);
-  max-width: 60ch;
+  line-height: 1.5;
+  max-width: 62ch;
+}
+
+.account-upload-pdf-button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--brand, #174ea6);
+  background: var(--brand-soft, #e9f1ff);
+  color: var(--brand, #174ea6);
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.account-upload-pdf-button:hover:not(:disabled) {
+  background: var(--brand, #174ea6);
+  color: #ffffff;
+}
+
+.account-upload-pdf-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 560px) {
+  .account-upload-pdf-button {
+    width: 100%;
+  }
 }
 
 .account-document-list {

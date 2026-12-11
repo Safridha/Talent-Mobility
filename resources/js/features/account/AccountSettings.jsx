@@ -484,11 +484,11 @@ export function AccountSettingsPage({
             {isApplicant && (
               <section aria-labelledby="account-documents-title" className="account-documents-section">
                 <div className="account-documents-header">
-                  <div>
+                  <div className="account-documents-copy">
                     <h2 id="account-documents-title"><FileText aria-hidden="true" size={18} /> CV &amp; Portofolio (Berkas Lamaran)</h2>
                     <p>
                       Unggah CV atau berkas pendukung (PDF, maks. {MAX_PROFILE_DOCUMENTS} berkas, maks. 5 MB/berkas).
-                      Berkas di sini otomatis dipakai untuk seluruh lamaran Anda — jika Anda memperbarui berkas di sini, detail lamaran Anda ikut terbarui otomatis.
+                      Berkas di sini otomatis dipakai untuk seluruh lamaran Anda - jika Anda memperbarui berkas di sini, detail lamaran Anda ikut terbarui otomatis.
                     </p>
                   </div>
                   <input
@@ -501,13 +501,13 @@ export function AccountSettingsPage({
                     type="file"
                   />
                   <button
-                    className="admin-small-button"
+                    className="account-upload-pdf-button"
                     disabled={isUploadingDocuments || profileDocuments.length >= MAX_PROFILE_DOCUMENTS}
                     onClick={() => documentInput.current?.click()}
                     type="button"
                   >
-                    <UploadCloud aria-hidden="true" size={15} />{' '}
-                    {isUploadingDocuments ? 'Mengunggah...' : 'Unggah PDF'}
+                    <UploadCloud aria-hidden="true" size={16} />
+                    <span>{isUploadingDocuments ? 'Mengunggah...' : `Unggah PDF (${profileDocuments.length}/${MAX_PROFILE_DOCUMENTS})`}</span>
                   </button>
                 </div>
 
