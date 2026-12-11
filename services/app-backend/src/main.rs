@@ -512,6 +512,7 @@ struct ApplicationSummary {
     batch_name: Option<String>,
     announcement_start: Option<String>,
     announcement_end: Option<String>,
+    announcement_pending: bool,
     chosen_at: Option<String>,
     job_id: Option<String>,
     target_department_id: Option<i64>,

@@ -298,6 +298,11 @@ pub(super) fn dispatch_applicant_push(
         _ => "Diperbarui",
     };
     let (title, body, tag) = match new_status.as_str() {
+        "announcement_published" => (
+            "Hasil seleksi diumumkan",
+            "Hasil seleksi sudah dapat dilihat di Lamaran Saya.".to_owned(),
+            "application-announcement",
+        ),
         "choice_reminder" => ("Segera pilih unit kerja", "Masa pengumuman sudah berakhir. Buka Lamaran Saya untuk mengonfirmasi pilihan unit kerja.".to_owned(), "application-choice"),
         "comment" => ("Komentar baru pada lamaran", "Buka Lamaran Saya untuk membaca komentar dari tim seleksi.".to_owned(), "application-comment"),
         _ => ("Pembaruan status lamaran", format!("Status lamaran Anda berubah menjadi {status_label}. Buka aplikasi untuk melihat detailnya."), "application-status"),

@@ -7,7 +7,72 @@ pub(super) async fn list_applications(
     let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
     let direct_bureau_label = bureau_target_label_sql("direct_bureaus");
     let data = sqlx::query_as::<_, ApplicationSummary>(&format!(
-        "SELECT applications.public_id AS id, applications.batch_id, application_batches.name AS batch_name, application_batches.announcement_start::text AS announcement_start, application_batches.announcement_end::text AS announcement_end, applications.chosen_at::text AS chosen_at, applications.job_id, applications.target_department_id, applications.target_bureau_id, COALESCE(job_postings.title, direct_bureaus.name, direct_departments.name) AS job_title, COALESCE(job_postings.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN direct_departments.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, COALESCE(job_postings.division, direct_divisions.name, '') AS division, COALESCE(job_postings.department, CASE WHEN NOT direct_departments.is_secretariat OR direct_bureaus.id IS NOT NULL THEN direct_departments.name END, '') AS department, COALESCE(job_postings.unit, CASE WHEN direct_bureaus.id IS NOT NULL THEN {direct_bureau_label} WHEN direct_departments.is_secretariat THEN direct_departments.name ELSE '' END, '') AS unit, applications.position_description, applications.status, applications.created_at::text AS created_at, COALESCE((SELECT json_agg(json_build_object('kind', status_history.kind, 'status', status_history.status, 'created_at', status_history.changed_at::text, 'reason', status_history.reason, 'author_name', status_history.author_name) ORDER BY status_history.changed_at, status_history.sequence) FROM (SELECT 'status'::text AS kind, 'submitted'::text AS status, applications.created_at AS changed_at, 0::bigint AS sequence, NULL::text AS reason, 'Pelamar'::text AS author_name UNION ALL SELECT notifications.kind, notifications.new_status, notifications.created_at, notifications.id, notifications.reason, notifications.author_name FROM application_status_notifications AS notifications WHERE notifications.application_id = applications.id AND notifications.kind IN ('status', 'comment')) AS status_history), '[]'::json) AS status_history FROM applications LEFT JOIN job_postings ON job_postings.id = applications.job_id LEFT JOIN departments AS direct_departments ON direct_departments.id = applications.target_department_id LEFT JOIN divisions AS direct_divisions ON direct_divisions.id = direct_departments.division_id LEFT JOIN bureaus AS direct_bureaus ON direct_bureaus.id = applications.target_bureau_id LEFT JOIN application_batches ON application_batches.id = applications.batch_id WHERE applications.applicant_id = $1 ORDER BY applications.created_at DESC"
+        r#"SELECT applications.public_id AS id, applications.batch_id, application_batches.name AS batch_name,
+                  application_batches.announcement_start::text AS announcement_start,
+                  application_batches.announcement_end::text AS announcement_end,
+                  COALESCE(application_batches.announcement_start > {JAKARTA_TODAY}, FALSE) AS announcement_pending,
+                  applications.chosen_at::text AS chosen_at, applications.job_id,
+                  applications.target_department_id, applications.target_bureau_id,
+                  COALESCE(job_postings.title, direct_bureaus.name, direct_departments.name) AS job_title,
+                  COALESCE(job_postings.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN direct_departments.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level,
+                  COALESCE(job_postings.division, direct_divisions.name, '') AS division,
+                  COALESCE(job_postings.department, CASE WHEN NOT direct_departments.is_secretariat OR direct_bureaus.id IS NOT NULL THEN direct_departments.name END, '') AS department,
+                  COALESCE(job_postings.unit, CASE WHEN direct_bureaus.id IS NOT NULL THEN {direct_bureau_label} WHEN direct_departments.is_secretariat THEN direct_departments.name ELSE '' END, '') AS unit,
+                  applications.position_description,
+                  CASE
+                      WHEN applications.status IN ('accepted', 'rejected')
+                           AND application_batches.announcement_start > {JAKARTA_TODAY}
+                      THEN COALESCE((
+                          SELECT notifications.previous_status
+                          FROM application_status_notifications AS notifications
+                          WHERE notifications.application_id = applications.id
+                            AND notifications.kind = 'status'
+                            AND notifications.new_status IN ('accepted', 'rejected')
+                          ORDER BY notifications.id DESC
+                          LIMIT 1
+                      ), (
+                          SELECT notifications.new_status
+                          FROM application_status_notifications AS notifications
+                          WHERE notifications.application_id = applications.id
+                            AND notifications.kind = 'status'
+                            AND notifications.new_status IN ('submitted', 'screening', 'interview')
+                          ORDER BY notifications.id DESC
+                          LIMIT 1
+                      ), 'submitted')
+                      ELSE applications.status
+                  END AS status,
+                  applications.created_at::text AS created_at,
+                  COALESCE((
+                      SELECT json_agg(json_build_object(
+                          'kind', status_history.kind, 'status', status_history.status,
+                          'created_at', status_history.changed_at::text, 'reason', status_history.reason,
+                          'author_name', status_history.author_name
+                      ) ORDER BY status_history.changed_at, status_history.sequence)
+                      FROM (
+                          SELECT 'status'::text AS kind, 'submitted'::text AS status,
+                                 applications.created_at AS changed_at, 0::bigint AS sequence,
+                                 NULL::text AS reason, 'Pelamar'::text AS author_name
+                          UNION ALL
+                          SELECT notifications.kind, notifications.new_status, notifications.created_at,
+                                 notifications.id, notifications.reason, notifications.author_name
+                          FROM application_status_notifications AS notifications
+                          WHERE notifications.application_id = applications.id
+                            AND notifications.kind IN ('status', 'comment')
+                            AND (
+                                notifications.new_status NOT IN ('accepted', 'rejected')
+                                OR application_batches.announcement_start IS NULL
+                                OR application_batches.announcement_start <= {JAKARTA_TODAY}
+                            )
+                      ) AS status_history
+                  ), '[]'::json) AS status_history
+           FROM applications
+           LEFT JOIN job_postings ON job_postings.id = applications.job_id
+           LEFT JOIN departments AS direct_departments ON direct_departments.id = applications.target_department_id
+           LEFT JOIN divisions AS direct_divisions ON direct_divisions.id = direct_departments.division_id
+           LEFT JOIN bureaus AS direct_bureaus ON direct_bureaus.id = applications.target_bureau_id
+           LEFT JOIN application_batches ON application_batches.id = applications.batch_id
+           WHERE applications.applicant_id = $1
+           ORDER BY applications.created_at DESC"#
     ))
     .bind(applicant_id)
     .fetch_all(&state.pool)
@@ -191,22 +256,22 @@ pub(super) async fn list_applicant_notifications(
     let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
     let direct_bureau_label = bureau_target_label_sql("direct_bureaus");
     let data = sqlx::query_as::<_, ApplicantStatusNotification>(&format!(
-        "SELECT notifications.id, notifications.kind, applications.public_id AS application_id, applications.job_id, COALESCE(job_postings.title, direct_bureaus.name, direct_departments.name) AS job_title, CASE WHEN job_postings.id IS NOT NULL THEN CONCAT_WS(' / ', job_postings.division, job_postings.department, NULLIF(job_postings.unit, '')) ELSE CONCAT_WS(' / ', direct_divisions.name, direct_departments.name, CASE WHEN direct_bureaus.id IS NOT NULL THEN {direct_bureau_label} END) END AS target_label, COALESCE(job_postings.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN direct_departments.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, notifications.previous_status, notifications.new_status, notifications.reason, notifications.created_at::text AS created_at, notifications.read_at::text AS read_at FROM application_status_notifications AS notifications JOIN applications ON applications.id = notifications.application_id LEFT JOIN job_postings ON job_postings.id = applications.job_id LEFT JOIN departments AS direct_departments ON direct_departments.id = applications.target_department_id LEFT JOIN divisions AS direct_divisions ON direct_divisions.id = direct_departments.division_id LEFT JOIN bureaus AS direct_bureaus ON direct_bureaus.id = applications.target_bureau_id WHERE notifications.applicant_id = $1 AND notifications.dismissed_at IS NULL ORDER BY notifications.created_at DESC, notifications.id DESC LIMIT 50"
+        "SELECT notifications.id, notifications.kind, applications.public_id AS application_id, applications.job_id, COALESCE(job_postings.title, direct_bureaus.name, direct_departments.name) AS job_title, CASE WHEN job_postings.id IS NOT NULL THEN CONCAT_WS(' / ', job_postings.division, job_postings.department, NULLIF(job_postings.unit, '')) ELSE CONCAT_WS(' / ', direct_divisions.name, direct_departments.name, CASE WHEN direct_bureaus.id IS NOT NULL THEN {direct_bureau_label} END) END AS target_label, COALESCE(job_postings.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN direct_departments.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, notifications.previous_status, notifications.new_status, notifications.reason, notifications.created_at::text AS created_at, notifications.read_at::text AS read_at FROM application_status_notifications AS notifications JOIN applications ON applications.id = notifications.application_id LEFT JOIN application_batches ON application_batches.id = applications.batch_id LEFT JOIN job_postings ON job_postings.id = applications.job_id LEFT JOIN departments AS direct_departments ON direct_departments.id = applications.target_department_id LEFT JOIN divisions AS direct_divisions ON direct_divisions.id = direct_departments.division_id LEFT JOIN bureaus AS direct_bureaus ON direct_bureaus.id = applications.target_bureau_id WHERE notifications.applicant_id = $1 AND notifications.dismissed_at IS NULL AND (notifications.new_status NOT IN ('accepted', 'rejected') OR application_batches.announcement_start IS NULL OR application_batches.announcement_start <= {JAKARTA_TODAY}) ORDER BY notifications.created_at DESC, notifications.id DESC LIMIT 50"
     ))
     .bind(applicant_id)
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
-    let unread_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM application_status_notifications WHERE applicant_id = $1 AND read_at IS NULL AND dismissed_at IS NULL",
-    )
+    let unread_count = sqlx::query_scalar::<_, i64>(&format!(
+        "SELECT COUNT(*) FROM application_status_notifications AS notifications JOIN applications ON applications.id = notifications.application_id LEFT JOIN application_batches ON application_batches.id = applications.batch_id WHERE notifications.applicant_id = $1 AND notifications.read_at IS NULL AND notifications.dismissed_at IS NULL AND (notifications.new_status NOT IN ('accepted', 'rejected') OR application_batches.announcement_start IS NULL OR application_batches.announcement_start <= {JAKARTA_TODAY})"
+    ))
     .bind(applicant_id)
     .fetch_one(&state.pool)
     .await
     .map_err(internal_error)?;
-    let read_count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM application_status_notifications WHERE applicant_id = $1 AND read_at IS NOT NULL AND dismissed_at IS NULL",
-    )
+    let read_count = sqlx::query_scalar::<_, i64>(&format!(
+        "SELECT COUNT(*) FROM application_status_notifications AS notifications JOIN applications ON applications.id = notifications.application_id LEFT JOIN application_batches ON application_batches.id = applications.batch_id WHERE notifications.applicant_id = $1 AND notifications.read_at IS NOT NULL AND notifications.dismissed_at IS NULL AND (notifications.new_status NOT IN ('accepted', 'rejected') OR application_batches.announcement_start IS NULL OR application_batches.announcement_start <= {JAKARTA_TODAY})"
+    ))
     .bind(applicant_id)
     .fetch_one(&state.pool)
     .await
@@ -216,6 +281,57 @@ pub(super) async fn list_applicant_notifications(
         unread_count,
         read_count,
     }))
+}
+
+pub(super) async fn dispatch_published_application_decision_pushes(
+    pool: &PgPool,
+    push_service: Option<Arc<PushService>>,
+) {
+    let Some(push_service) = push_service else {
+        return;
+    };
+    let applicant_ids = sqlx::query_scalar::<_, i64>(&format!(
+        "WITH claimed AS (
+             UPDATE application_status_notifications AS notifications
+             SET push_attempted_at = NOW()
+             FROM applications
+             LEFT JOIN application_batches ON application_batches.id = applications.batch_id
+             WHERE notifications.application_id = applications.id
+               AND notifications.kind = 'status'
+               AND notifications.new_status IN ('accepted', 'rejected')
+               AND notifications.push_attempted_at IS NULL
+               AND (
+                   application_batches.id IS NULL
+                   OR application_batches.announcement_start IS NULL
+                   OR application_batches.announcement_start <= {JAKARTA_TODAY}
+               )
+               AND EXISTS (
+                   SELECT 1 FROM applicants
+                   WHERE applicants.id = notifications.applicant_id AND applicants.is_active
+               )
+               AND EXISTS (
+                   SELECT 1 FROM web_push_subscriptions
+                   WHERE web_push_subscriptions.applicant_id = notifications.applicant_id
+               )
+             RETURNING notifications.applicant_id
+         )
+         SELECT DISTINCT applicant_id FROM claimed"
+    ))
+    .fetch_all(pool)
+    .await;
+    match applicant_ids {
+        Ok(applicant_ids) => {
+            for applicant_id in applicant_ids {
+                dispatch_applicant_push(
+                    pool.clone(),
+                    Some(push_service.clone()),
+                    applicant_id,
+                    "announcement_published".to_owned(),
+                );
+            }
+        }
+        Err(error) => tracing::warn!(?error, "Could not queue announced application decisions"),
+    }
 }
 
 pub(crate) fn validate_application_status_reason(
@@ -248,9 +364,9 @@ pub(super) async fn mark_applicant_notification_read(
     Path(id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
-    let result = sqlx::query(
-        "UPDATE application_status_notifications SET read_at = COALESCE(read_at, NOW()) WHERE id = $1 AND applicant_id = $2 AND dismissed_at IS NULL",
-    )
+    let result = sqlx::query(&format!(
+        "UPDATE application_status_notifications AS notifications SET read_at = COALESCE(read_at, NOW()) WHERE notifications.id = $1 AND notifications.applicant_id = $2 AND notifications.dismissed_at IS NULL AND EXISTS (SELECT 1 FROM applications LEFT JOIN application_batches ON application_batches.id = applications.batch_id WHERE applications.id = notifications.application_id AND (notifications.new_status NOT IN ('accepted', 'rejected') OR application_batches.announcement_start IS NULL OR application_batches.announcement_start <= {JAKARTA_TODAY}))"
+    ))
     .bind(id)
     .bind(applicant_id)
     .execute(&state.pool)
@@ -270,9 +386,9 @@ pub(super) async fn mark_all_applicant_notifications_read(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
-    let result = sqlx::query(
-        "UPDATE application_status_notifications SET read_at = NOW() WHERE applicant_id = $1 AND read_at IS NULL AND dismissed_at IS NULL",
-    )
+    let result = sqlx::query(&format!(
+        "UPDATE application_status_notifications AS notifications SET read_at = NOW() FROM applications LEFT JOIN application_batches ON application_batches.id = applications.batch_id WHERE notifications.application_id = applications.id AND notifications.applicant_id = $1 AND notifications.read_at IS NULL AND notifications.dismissed_at IS NULL AND (notifications.new_status NOT IN ('accepted', 'rejected') OR application_batches.announcement_start IS NULL OR application_batches.announcement_start <= {JAKARTA_TODAY})"
+    ))
     .bind(applicant_id)
     .execute(&state.pool)
     .await
@@ -288,9 +404,9 @@ pub(super) async fn clear_read_applicant_notifications(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
-    let result = sqlx::query(
-        "UPDATE application_status_notifications SET dismissed_at = NOW() WHERE applicant_id = $1 AND read_at IS NOT NULL AND dismissed_at IS NULL",
-    )
+    let result = sqlx::query(&format!(
+        "UPDATE application_status_notifications AS notifications SET dismissed_at = NOW() FROM applications LEFT JOIN application_batches ON application_batches.id = applications.batch_id WHERE notifications.application_id = applications.id AND notifications.applicant_id = $1 AND notifications.read_at IS NOT NULL AND notifications.dismissed_at IS NULL AND (notifications.new_status NOT IN ('accepted', 'rejected') OR application_batches.announcement_start IS NULL OR application_batches.announcement_start <= {JAKARTA_TODAY})"
+    ))
     .bind(applicant_id)
     .execute(&state.pool)
     .await
@@ -926,6 +1042,34 @@ mod tests {
         .unwrap();
         assert_eq!(comment["event"]["kind"], "comment");
         assert_eq!(comment["event"]["author_name"], "Admin Uji");
+
+        let Json(applications_before_announcement) =
+            list_applications(State(state.clone()), applicant_headers.clone())
+                .await
+                .unwrap();
+        assert_eq!(applications_before_announcement.data.len(), 2);
+        assert!(applications_before_announcement
+            .data
+            .iter()
+            .all(
+                |application| application.status == "interview" && application.announcement_pending
+            ));
+        assert!(applications_before_announcement
+            .data
+            .iter()
+            .all(|application| {
+                application.status_history.0.iter().all(|event| {
+                    !matches!(event.status.as_str(), "accepted" | "rejected")
+                        && !(event.kind == "comment" && event.reason.as_deref() == Some(link))
+                })
+            }));
+        let Json(hidden_notifications) =
+            list_applicant_notifications(State(state.clone()), applicant_headers.clone())
+                .await
+                .unwrap();
+        assert!(hidden_notifications.data.is_empty());
+        assert_eq!(hidden_notifications.unread_count, 0);
+
         let _ =
             mark_all_applicant_notifications_read(State(state.clone()), applicant_headers.clone())
                 .await
@@ -952,13 +1096,10 @@ mod tests {
         let Json(applications) = list_applications(State(state.clone()), applicant_headers.clone())
             .await
             .unwrap();
-        assert!(applications.data.iter().any(|application| application
-            .status_history
-            .0
+        assert!(applications
+            .data
             .iter()
-            .any(|event| event.kind == "comment"
-                && event.reason.as_deref() == Some(link)
-                && event.author_name.as_deref() == Some("Admin Uji"))));
+            .all(|application| application.status == "interview"));
         assert!(matches!(
             choose_application(
                 State(state.clone()),
@@ -971,6 +1112,32 @@ mod tests {
 
         sqlx::query("UPDATE application_batches SET interview_end = CURRENT_DATE - 3, announcement_start = CURRENT_DATE - 2, announcement_end = CURRENT_DATE - 1")
             .execute(&pool).await.unwrap();
+        let Json(published_applications) =
+            list_applications(State(state.clone()), applicant_headers.clone())
+                .await
+                .unwrap();
+        assert!(published_applications
+            .data
+            .iter()
+            .all(
+                |application| application.status == "accepted" && !application.announcement_pending
+            ));
+        assert!(published_applications
+            .data
+            .iter()
+            .any(|application| application
+                .status_history
+                .0
+                .iter()
+                .any(|event| event.kind == "comment"
+                    && event.reason.as_deref() == Some(link)
+                    && event.author_name.as_deref() == Some("Admin Uji"))));
+        let Json(published_notifications) =
+            list_applicant_notifications(State(state.clone()), applicant_headers.clone())
+                .await
+                .unwrap();
+        assert_eq!(published_notifications.data.len(), 3);
+        assert_eq!(published_notifications.unread_count, 3);
         assert_eq!(
             create_overdue_choice_reminders(&pool).await.unwrap(),
             vec![9701]
@@ -1013,7 +1180,8 @@ mod tests {
             list_applicant_notifications(State(state.clone()), applicant_headers.clone())
                 .await
                 .unwrap();
-        assert!(notifications.data.is_empty());
+        assert_eq!(notifications.data.len(), 3);
+        assert_eq!(notifications.unread_count, 3);
         let Json(applications) = list_applications(State(state), applicant_headers)
             .await
             .unwrap();

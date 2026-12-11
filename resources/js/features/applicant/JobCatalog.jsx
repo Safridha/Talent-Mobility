@@ -909,6 +909,9 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                       ) : null}
                       {application.batch_name && <span className="application-card-batch">{application.batch_name} · {applicationBatches.get(application.batch_id)?.applications.length} lamaran</span>}
                       <p className="application-card-summary">{getApplicationStatusDescription(application.status) || 'Status lamaran sedang diperbarui.'}</p>
+                      {application.announcement_pending && application.announcement_start && (
+                        <p className="application-card-summary">Hasil akhir diumumkan mulai {formatBatchDate(application.announcement_start)}.</p>
+                      )}
                       <footer><span>ID lamaran</span><code>{application.id || 'ID belum tersedia'}</code></footer>
                     </button>
                   )

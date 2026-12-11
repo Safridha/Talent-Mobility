@@ -2,6 +2,7 @@ import { Building2, CalendarDays, Check, Circle, Clock3, FileText, MessageSquare
 import ModalBackdrop from '../../components/ModalBackdrop'
 import { applicationStatusOptions, getApplicationStatusDescription } from '../applications/status'
 import { formatApplicationTime } from '../applications/applicationTime'
+import { formatBatchDate } from '../batches/batchFormat'
 import ApplicationText from '../applications/ApplicationText'
 import { applicationUnitLabel } from './applicationChoices'
 
@@ -67,6 +68,9 @@ export default function ApplicantApplicationProgress({ application, job, related
             {application.chosen_at && <span className="application-choice-chip">Unit pilihan Anda</span>}
           </div>
           <p>{getApplicationStatusDescription(currentStatus) || 'Status lamaran sedang diperbarui.'}</p>
+          {application.announcement_pending && application.announcement_start && (
+            <p>Hasil akhir diumumkan mulai {formatBatchDate(application.announcement_start)}.</p>
+          )}
         </header>
 
         <div className="application-progress-content">

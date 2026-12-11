@@ -279,7 +279,7 @@ export function ApplicationReview({
           <ReviewSection title="Tahap seleksi">
             {canChangeStatus ? (
               <div className="application-review-status">
-                <p className="application-review-help">Perubahan status akan diberitahukan kepada pelamar. Penolakan wajib disertai alasan.</p>
+                <p className="application-review-help">Seleksi dan wawancara langsung terlihat selama proses berlangsung. Status diterima atau ditolak tampil saat pengumuman dimulai. Penolakan wajib disertai alasan.</p>
                 <label className="application-status-select">Status proses
                   <SearchableSelect
                     onChange={setStatus}

@@ -816,26 +816,17 @@ pub(super) async fn reject_expired_applications(
     .fetch_all(pool)
     .await;
     match result {
-        Ok(mut applicant_ids) => {
+        Ok(applicant_ids) => {
             if !applicant_ids.is_empty() {
                 tracing::info!(
                     count = applicant_ids.len(),
                     "Rejected applications after batch period ended"
                 );
             }
-            applicant_ids.sort_unstable();
-            applicant_ids.dedup();
-            for applicant_id in applicant_ids {
-                dispatch_applicant_push(
-                    pool.clone(),
-                    push_service.clone(),
-                    applicant_id,
-                    "rejected".to_owned(),
-                );
-            }
         }
         Err(error) => tracing::warn!(?error, "Could not reject applications of ended batches"),
     }
+    dispatch_published_application_decision_pushes(pool, push_service).await;
 }
 
 #[cfg(test)]

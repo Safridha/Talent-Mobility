@@ -437,16 +437,21 @@ pub(super) async fn admin_set_application_status(
     };
     transaction.commit().await.map_err(internal_error)?;
     if saved_event {
-        dispatch_applicant_push(
-            state.pool.clone(),
-            state.push_service.clone(),
-            applicant_id,
-            if status_changed {
-                status.clone()
-            } else {
-                kind.to_owned()
-            },
-        );
+        if matches!(status.as_str(), "accepted" | "rejected") {
+            dispatch_published_application_decision_pushes(&state.pool, state.push_service.clone())
+                .await;
+        } else {
+            dispatch_applicant_push(
+                state.pool.clone(),
+                state.push_service.clone(),
+                applicant_id,
+                if status_changed {
+                    status.clone()
+                } else {
+                    kind.to_owned()
+                },
+            );
+        }
     }
     Ok(Json(
         json!({ "message": if status_changed { "Status lamaran berhasil diperbarui." } else { "Komentar berhasil disimpan." }, "status": status, "event": event }),
