@@ -2306,6 +2306,7 @@ mod tests {
                 description: "Audit".to_owned(),
                 secretariat_name: "Audit Secretariat".to_owned(),
                 secretariat_description: String::new(),
+                master_division_id: None,
             }),
         )
         .await
@@ -2322,6 +2323,7 @@ mod tests {
                 division_id,
                 name: "Audit Department".to_owned(),
                 description: String::new(),
+                master_department_id: None,
             }),
         )
         .await
@@ -2469,6 +2471,7 @@ mod tests {
                 description: "Updated".to_owned(),
                 secretariat_name: "Audit Secretariat".to_owned(),
                 secretariat_description: String::new(),
+                master_division_id: None,
             }),
         )
         .await
@@ -2480,6 +2483,7 @@ mod tests {
             Json(OrganizationNameRequest {
                 name: "Audit Department Updated".to_owned(),
                 description: "Updated".to_owned(),
+                master_department_id: None,
             }),
         )
         .await
