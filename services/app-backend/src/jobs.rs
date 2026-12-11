@@ -453,16 +453,15 @@ pub(super) async fn admin_create_division(
         validate_organization_description(&request.secretariat_description)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
     let (name, master_division_id) = if let Some(master_id) = request.master_division_id {
-        let master_name = sqlx::query_scalar::<_, String>(
-            "SELECT name FROM employee_divisions WHERE id = $1",
-        )
-        .bind(master_id)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(internal_error)?
-        .ok_or(ApiError::BadRequest(
-            "Divisi Master Data yang dipilih tidak ditemukan.",
-        ))?;
+        let master_name =
+            sqlx::query_scalar::<_, String>("SELECT name FROM employee_divisions WHERE id = $1")
+                .bind(master_id)
+                .fetch_optional(&mut *transaction)
+                .await
+                .map_err(internal_error)?
+                .ok_or(ApiError::BadRequest(
+                    "Divisi Master Data yang dipilih tidak ditemukan.",
+                ))?;
         (master_name, Some(master_id))
     } else {
         let validated_name = validate_organization_name(&request.name)?;
@@ -535,16 +534,15 @@ pub(super) async fn admin_update_division(
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Divisi tidak ditemukan."))?;
     let (name, master_division_id) = if let Some(master_id) = request.master_division_id {
-        let master_name = sqlx::query_scalar::<_, String>(
-            "SELECT name FROM employee_divisions WHERE id = $1",
-        )
-        .bind(master_id)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(internal_error)?
-        .ok_or(ApiError::BadRequest(
-            "Divisi Master Data yang dipilih tidak ditemukan.",
-        ))?;
+        let master_name =
+            sqlx::query_scalar::<_, String>("SELECT name FROM employee_divisions WHERE id = $1")
+                .bind(master_id)
+                .fetch_optional(&mut *transaction)
+                .await
+                .map_err(internal_error)?
+                .ok_or(ApiError::BadRequest(
+                    "Divisi Master Data yang dipilih tidak ditemukan.",
+                ))?;
         (master_name, Some(master_id))
     } else if !request.name.trim().is_empty() {
         let validated_name = validate_organization_name(&request.name)?;
