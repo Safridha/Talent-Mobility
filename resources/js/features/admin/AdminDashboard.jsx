@@ -5,6 +5,7 @@ import { apiDownload, apiRequest } from '../../api'
 import Brand from '../../components/Brand'
 import AccountSettingsMenu from '../../components/account/AccountSettingsMenu'
 import { applicationStatusOptions } from '../applications/status'
+import { formatApplicationTime } from '../applications/applicationTime'
 import { batchPhaseLabels, daysBetween, formatBatchDate, formatBatchRange } from '../batches/batchFormat'
 import { AccountSettingsPage } from '../account/AccountSettings'
 import { useAccountAvatar } from '../account/useAccountAvatar.ts'
@@ -438,7 +439,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
                           >
                             <span className="admin-notification-item-title">{notification.applicant_name}</span>
                             <span>{notification.job_id ? `${notification.target_label || notification.job_title} · Riwayat lowongan lama` : notification.target_label || notification.job_title}</span>
-                            <small>{new Date(notification.created_at).toLocaleString('id-ID')}</small>
+                            <small>{formatApplicationTime(notification.created_at)}</small>
                           </button>
                           {!notification.read_at && (
                             <button
@@ -745,12 +746,11 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
                   <thead><tr><th>BATCH / WAKTU</th><th>NIP &amp; NAMA</th><th>UNIT ASAL</th><th>UNIT DITUJU</th><th>PENDIDIKAN</th><th>STATUS TAHAPAN</th><th>AKSI</th></tr></thead>
                   <tbody>
                     {pageApplications.map((application) => {
-                      const createdAt = new Date(application.created_at)
                       const rawId = String(application.id)
                       const batchLabel = application.batch_name || 'Tanpa batch'
                       return (
                         <tr key={application.id}>
-                          <td className="position-code admin-reg-cell">{batchLabel}<small className="admin-reg-id" title={`${batchLabel} · ${rawId}`}>{rawId}</small><span className="admin-table-subtext">{createdAt.toLocaleString('id-ID')}</span></td>
+                          <td className="position-code admin-reg-cell">{batchLabel}<small className="admin-reg-id" title={`${batchLabel} · ${rawId}`}>{rawId}</small><span className="admin-table-subtext">{formatApplicationTime(application.created_at)}</span></td>
                           <td className="position-name">
                             {application.applicant_name}
                             <span className="admin-table-subtext">NIP: {application.employee_number || '-'}</span>

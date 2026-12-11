@@ -1,3 +1,5 @@
+import { formatApplicationTime } from '../applications/applicationTime'
+
 const NAVY = [30, 58, 138]
 const INK = [23, 32, 51]
 const MUTED = [100, 116, 139]
@@ -8,12 +10,6 @@ const STATUS_COLORS = {
   interview: { fill: [224, 231, 255], text: [55, 48, 163] },
   accepted: { fill: [209, 250, 229], text: [4, 120, 87] },
   rejected: { fill: [254, 226, 226], text: [185, 28, 28] },
-}
-
-function formatDate(value) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return String(value ?? '')
-  return new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short' }).format(date)
 }
 
 // One-page-per-applicant report: header band, identity block, sections of label/value rows, page footer.
@@ -29,7 +25,7 @@ export async function downloadApplicantPdf(details, { statusLabel } = {}) {
   const contentWidth = pageWidth - margin * 2
   const name = details.applicant_name || 'Pelamar'
   const status = STATUS_COLORS[details.status] || STATUS_COLORS.submitted
-  const printedAt = formatDate(new Date())
+  const printedAt = formatApplicationTime(new Date())
 
   doc.setProperties({
     title: `Data Pelamar - ${name}`,
@@ -70,7 +66,7 @@ export async function downloadApplicantPdf(details, { statusLabel } = {}) {
     [
       details.employee_number ? `NIP ${details.employee_number}` : null,
       details.applicant_nik ? `NIK ${details.applicant_nik}` : null,
-      `Dikirim ${formatDate(details.created_at)}`,
+      `Dikirim ${formatApplicationTime(details.created_at)}`,
     ].filter(Boolean).join('   |   '),
     margin,
     afterName + 18,

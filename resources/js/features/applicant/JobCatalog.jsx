@@ -20,6 +20,7 @@ import { AnnouncementResults, ApplicationChoiceDialog, VacanciesClosed } from '.
 import { groupApplicationBatches } from './applicationChoices'
 import { getBureauTargetLabel } from './jobTargetLabels'
 import ApplicationText from '../applications/ApplicationText'
+import { formatApplicationTime } from '../applications/applicationTime'
 import BatchBanner from '../batches/BatchBanner'
 import { formatBatchDate } from '../batches/batchFormat'
 import AuthDialog from '../auth/AuthDialog'
@@ -529,7 +530,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                                 <strong>{notification.job_title}</strong>
                                 {notification.kind === 'status' && <p>Status berubah dari {previousStatus} menjadi {newStatus}.</p>}
                                 {notification.reason && <p className="applicant-notification-reason"><ApplicationText text={notification.reason} /></p>}
-                                <time dateTime={notification.created_at}>{new Date(notification.created_at).toLocaleString('id-ID')}</time>
+                                <time dateTime={notification.created_at}>{formatApplicationTime(notification.created_at)}</time>
                                 <button
                                   className="applicant-notification-open"
                                   disabled={markingNotificationId === notification.id}
@@ -883,10 +884,6 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                     unit: application.unit,
                   } : null
                   const status = applicationStatusOptions.find((item) => item.value === application.status)
-                  const submittedAt = new Date(application.created_at)
-                  const submittedAtLabel = Number.isNaN(submittedAt.getTime())
-                    ? 'Tanggal tidak tersedia'
-                    : submittedAt.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
                   return (
                     <button
                       aria-label={`Lihat perkembangan lamaran untuk ${job?.title || 'posisi ini'}`}
@@ -898,7 +895,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                       <div className="application-card-top">
                         <span className={`status-pill status-${application.status}`}>{status?.label || application.status}</span>
                         {application.chosen_at && <span className="application-choice-chip">Unit pilihan Anda</span>}
-                        <time dateTime={Number.isNaN(submittedAt.getTime()) ? undefined : application.created_at}>{submittedAtLabel}</time>
+                        <time dateTime={application.created_at}>{formatApplicationTime(application.created_at)}</time>
                       </div>
                       <h2>{job?.title || application.job_title || application.position_title || 'Posisi tidak lagi tersedia'}</h2>
                       {job && (job.division || job.department || job.unit) ? (

@@ -1,6 +1,7 @@
 import { Building2, CalendarDays, Check, Circle, Clock3, FileText, MessageSquareText, UserRound, X } from 'lucide-react'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import { applicationStatusOptions, getApplicationStatusDescription } from '../applications/status'
+import { formatApplicationTime } from '../applications/applicationTime'
 import ApplicationText from '../applications/ApplicationText'
 import { applicationUnitLabel } from './applicationChoices'
 
@@ -9,11 +10,6 @@ const stages = [
   { value: 'screening', label: 'Seleksi', description: 'Tim meninjau kualifikasi dan dokumen.' },
   { value: 'interview', label: 'Wawancara', description: 'Tahap wawancara dengan tim terkait.' },
 ]
-
-function formatDate(value, options) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? 'Tanggal tidak tersedia' : date.toLocaleString('id-ID', options)
-}
 
 function stageState(stage, index, currentStatus, visitedStatuses) {
   if (stage.value === 'decision' && currentStatus === 'rejected') return 'rejected'
@@ -79,7 +75,7 @@ export default function ApplicantApplicationProgress({ application, job, related
             <dl>
               <div>
                 <dt><CalendarDays aria-hidden="true" size={14} /> Tanggal melamar</dt>
-                <dd>{formatDate(application.created_at, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</dd>
+                <dd>{formatApplicationTime(application.created_at)}</dd>
               </div>
               {job?.division && <div><dt><Building2 aria-hidden="true" size={14} /> Divisi</dt><dd>{job.division}</dd></div>}
               {job?.department && <div><dt>Departemen</dt><dd>{job.department}</dd></div>}
@@ -98,7 +94,7 @@ export default function ApplicantApplicationProgress({ application, job, related
                   <li key={index}>
                     <div className="application-progress-event-meta">
                       <span className="application-progress-actor"><UserRound aria-hidden="true" size={14} />{entry.author_name || 'Tim seleksi'}</span>
-                      <time dateTime={entry.created_at}>{formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })}</time>
+                      <time dateTime={entry.created_at}>{formatApplicationTime(entry.created_at)}</time>
                     </div>
                     <div><ApplicationText text={entry.reason} /></div>
                   </li>
@@ -145,7 +141,7 @@ export default function ApplicantApplicationProgress({ application, job, related
                       {(timestamp || historyEntry?.author_name || historyEntry?.status === 'submitted') && (
                         <div className="application-progress-event-meta">
                           {actor && <span className="application-progress-actor"><UserRound aria-hidden="true" size={14} />{actor}</span>}
-                          {timestamp && <time dateTime={timestamp}>{formatDate(timestamp, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
+                          {timestamp && <time dateTime={timestamp}>{formatApplicationTime(timestamp)}</time>}
                         </div>
                       )}
                       {note && <p className={`application-progress-note${noteClass}`}><b>Catatan</b>{' '}<ApplicationText text={note} /></p>}

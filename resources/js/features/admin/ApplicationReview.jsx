@@ -1,10 +1,11 @@
-import { useState } from 'react'
-import { ArrowRight, Building2, CalendarDays, Download, Eye, FileText, History, Mail, MapPin, MessageSquareText, Paperclip, Save, UserRound, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { ArrowRight, Building2, CalendarDays, ChevronRight, Download, Eye, FileText, History, Mail, MapPin, MessageSquareText, Paperclip, Save, UserRound, X } from 'lucide-react'
 import { apiDownload } from '../../api'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import SearchableSelect from '../../components/SearchableSelect'
 import { PdfPreviewModal } from './PdfPreviewModal'
 import { applicationStatusOptions, getAvailableApplicationStatuses } from '../applications/status'
+import { formatApplicationTime } from '../applications/applicationTime'
 import ApplicationText from '../applications/ApplicationText'
 
 const DOCUMENT_TYPE_LABELS = {
@@ -23,6 +24,19 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+function ReviewSection({ title, summary, initiallyOpen = false, children }) {
+  return (
+    <details className="application-review-section" open={initiallyOpen}>
+      <summary className="application-review-section-toggle">
+        <ChevronRight aria-hidden="true" size={17} className="application-review-section-chevron" />
+        <span className="application-review-section-title">{title}</span>
+        {summary && <span className="application-review-count">{summary}</span>}
+      </summary>
+      <div className="application-review-section-content">{children}</div>
+    </details>
+  )
+}
+
 export function ApplicationReview({
   application,
   onClose,
@@ -36,20 +50,12 @@ export function ApplicationReview({
   const [error, setError] = useState('')
   const [downloadingDocumentId, setDownloadingDocumentId] = useState(null)
   const [previewFile, setPreviewFile] = useState(null)
+  const reasonRef = useRef(null)
   const documents = application.documents ?? []
   const reviewHistory = application.review_history ?? []
   const statusLabel = statusName(application.status)
   const statusChanged = status !== application.status
-  const submittedAt = new Date(application.created_at)
-  const submittedAtLabel = Number.isNaN(submittedAt.getTime())
-    ? application.created_at
-    : submittedAt.toLocaleString('id-ID', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
+  const submittedAtLabel = formatApplicationTime(application.created_at)
 
   async function downloadDocument(file) {
     setError('')
@@ -83,6 +89,11 @@ export function ApplicationReview({
     setError('')
     if (status === 'rejected' && !reason.trim()) {
       setError('Alasan wajib diisi saat status lamaran menjadi Ditolak.')
+      const field = reasonRef.current
+      if (field) {
+        field.closest('details').open = true
+        field.focus()
+      }
       return
     }
     try {
@@ -112,8 +123,7 @@ export function ApplicationReview({
         </header>
 
         <div className="application-review-content">
-          <section className="application-review-section application-review-details">
-            <h3><UserRound aria-hidden="true" size={17} /> Informasi pelamar &amp; lamaran</h3>
+          <ReviewSection title="Informasi pelamar & lamaran">
             <div className="application-review-details-grid">
               <div>
                 <h4>Kontak pelamar</h4>
@@ -163,10 +173,9 @@ export function ApplicationReview({
                 <p>{application.motivation || 'Belum diisi.'}</p>
               </div>
             </div>
-          </section>
+          </ReviewSection>
 
-          <section className="application-review-section application-review-history-section">
-            <h3><History aria-hidden="true" size={17} /> Riwayat status &amp; komentar <span className="application-review-count">{reviewHistory.length + 1} aktivitas</span></h3>
+          <ReviewSection initiallyOpen summary={`${reviewHistory.length + 1} aktivitas`} title="Riwayat status & komentar">
             <ol className="application-review-history">
               <li className="application-review-history-entry is-submitted">
                 <span aria-hidden="true" className="application-review-history-icon"><FileText size={15} /></span>
@@ -196,7 +205,7 @@ export function ApplicationReview({
                             <span className={`status-pill status-${event.new_status}`}>{statusName(event.new_status)}</span>
                           </span>
                         )}
-                        <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })}</time>
+                        <time dateTime={event.created_at}>{formatApplicationTime(event.created_at)}</time>
                       </div>
                       <span className="application-review-history-actor"><UserRound aria-hidden="true" size={14} />{event.author_name || 'Tim seleksi'}</span>
                       {event.reason && <div className="application-review-history-reason"><ApplicationText text={event.reason} /></div>}
@@ -205,11 +214,10 @@ export function ApplicationReview({
                 )
               })}
             </ol>
-          </section>
+          </ReviewSection>
 
           {Boolean(application.other_applications?.length) && (
-            <section className="application-review-section application-review-batch-section">
-              <h3><Building2 aria-hidden="true" size={17} /> Lamaran lain di batch ini <span className="application-review-count">{application.other_applications.length} lamaran</span></h3>
+            <ReviewSection summary={`${application.other_applications.length} lamaran`} title="Lamaran lain di batch ini">
               <ul className="application-review-batch-list">
                 {application.other_applications.map((entry, index) => (
                   <li key={index}>
@@ -221,76 +229,70 @@ export function ApplicationReview({
                   </li>
                 ))}
               </ul>
-            </section>
+            </ReviewSection>
           )}
 
-          <section className="application-review-section application-review-followup">
-            <div className="application-review-followup-grid">
-              <div className="application-review-documents">
-                <div className="application-review-section-heading">
-                  <h3><Paperclip aria-hidden="true" size={17} /> Dokumen pendukung</h3>
-                  <span>{documents.length} berkas</span>
-                </div>
-                {documents.length ? documents.map((file) => (
-                  <div className="application-document-row" key={file.id}>
-                    <span>{DOCUMENT_TYPE_LABELS[file.document_type] || 'Dokumen'} <small>{file.file_name}{formatFileSize(file.file_size) && ` · ${formatFileSize(file.file_size)}`}</small></span>
-                    {canDownloadDocuments && (
-                      <div className="application-document-actions">
-                        <button
-                          aria-label={`Lihat ${file.file_name}`}
-                          className="admin-small-button"
-                          onClick={() => setPreviewFile(file)}
-                          type="button"
-                        >
-                          <Eye aria-hidden="true" size={15} /> Lihat
-                        </button>
-                        <button
-                          className="admin-small-button"
-                          disabled={downloadingDocumentId === file.id}
-                          onClick={() => void downloadDocument(file)}
-                          type="button"
-                        >
-                          <Download size={15} /> {downloadingDocumentId === file.id ? 'Mengunduh...' : 'Unduh'}
-                        </button>
-                      </div>
-                    )}
+          <ReviewSection summary={`${documents.length} berkas`} title="Dokumen pendukung">
+            {documents.length ? documents.map((file) => (
+              <div className="application-document-row" key={file.id}>
+                <span>{DOCUMENT_TYPE_LABELS[file.document_type] || 'Dokumen'} <small>{file.file_name}{formatFileSize(file.file_size) && ` · ${formatFileSize(file.file_size)}`}</small></span>
+                {canDownloadDocuments && (
+                  <div className="application-document-actions">
+                    <button
+                      aria-label={`Lihat ${file.file_name}`}
+                      className="admin-small-button"
+                      onClick={() => setPreviewFile(file)}
+                      type="button"
+                    >
+                      <Eye aria-hidden="true" size={15} /> Lihat
+                    </button>
+                    <button
+                      className="admin-small-button"
+                      disabled={downloadingDocumentId === file.id}
+                      onClick={() => void downloadDocument(file)}
+                      type="button"
+                    >
+                      <Download size={15} /> {downloadingDocumentId === file.id ? 'Mengunduh...' : 'Unduh'}
+                    </button>
                   </div>
-                )) : <p className="application-document-empty">Belum ada dokumen pendukung.</p>}
+                )}
               </div>
+            )) : <p className="application-document-empty">Belum ada dokumen pendukung.</p>}
+          </ReviewSection>
 
-              {canChangeStatus ? (
-                <div className="application-review-status">
-                  <h3>Perbarui tahap seleksi</h3>
-                  <p className="application-review-help">Perubahan status akan diberitahukan kepada pelamar. Penolakan wajib disertai alasan.</p>
-                  <label className="application-status-select">Status proses
-                    <SearchableSelect
-                      onChange={setStatus}
-                      options={getAvailableApplicationStatuses(application.status)}
-                      value={status}
+          <ReviewSection initiallyOpen title="Tahap seleksi">
+            {canChangeStatus ? (
+              <div className="application-review-status">
+                <p className="application-review-help">Perubahan status akan diberitahukan kepada pelamar. Penolakan wajib disertai alasan.</p>
+                <label className="application-status-select">Status proses
+                  <SearchableSelect
+                    onChange={setStatus}
+                    options={getAvailableApplicationStatuses(application.status)}
+                    value={status}
+                  />
+                </label>
+                {statusChanged && (
+                  <label className="application-status-select">Catatan untuk pelamar{status === 'rejected' ? ' (wajib)' : ' (opsional)'}
+                    <textarea
+                      maxLength={1000}
+                      onChange={(event) => setReason(event.target.value)}
+                      placeholder="Jelaskan alasan atau informasi untuk pelamar"
+                      ref={reasonRef}
+                      required={status === 'rejected'}
+                      rows={3}
+                      value={reason}
                     />
                   </label>
-                  {statusChanged && (
-                    <label className="application-status-select">Catatan untuk pelamar{status === 'rejected' ? ' (wajib)' : ' (opsional)'}
-                      <textarea
-                        maxLength={1000}
-                        onChange={(event) => setReason(event.target.value)}
-                        placeholder="Jelaskan alasan atau informasi untuk pelamar"
-                        required={status === 'rejected'}
-                        rows={3}
-                        value={reason}
-                      />
-                    </label>
-                  )}
-                </div>
-              ) : (
-                <p className="application-review-readonly">Akun ini memiliki akses lihat saja; perubahan tahap seleksi tidak tersedia.</p>
-              )}
-            </div>
-          </section>
-          {error && <p className="login-error" role="alert">{error}</p>}
+                )}
+              </div>
+            ) : (
+              <p className="application-review-readonly">Akun ini memiliki akses lihat saja. Perubahan tahap seleksi tidak tersedia.</p>
+            )}
+          </ReviewSection>
         </div>
 
         <footer className="detail-actions application-review-actions">
+          {error && <p className="login-error" role="alert">{error}</p>}
           <button className="detail-button" onClick={onClose} type="button">Tutup</button>
           {canChangeStatus && <button className="apply-button" disabled={isSaving || !statusChanged} onClick={handleSave} type="button">
             <Save size={16} /> {isSaving ? 'Menyimpan...' : 'Simpan status'}
