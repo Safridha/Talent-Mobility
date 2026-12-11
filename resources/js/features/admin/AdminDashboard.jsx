@@ -727,16 +727,15 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
             {isLoading ? <AdminTableSkeleton columns={7} label="Memuat lamaran masuk" rows={6} /> : filteredApplications.length ? (
               <div className="admin-table-scroll">
                 <table className="admin-table application-table">
-                  <thead><tr><th>REG ID / WAKTU</th><th>NIP &amp; NAMA</th><th>UNIT ASAL</th><th>UNIT DITUJU</th><th>PENDIDIKAN</th><th>STATUS TAHAPAN</th><th>AKSI</th></tr></thead>
+                  <thead><tr><th>BATCH / WAKTU</th><th>NIP &amp; NAMA</th><th>UNIT ASAL</th><th>UNIT DITUJU</th><th>PENDIDIKAN</th><th>STATUS TAHAPAN</th><th>AKSI</th></tr></thead>
                   <tbody>
                     {pageApplications.map((application) => {
                       const createdAt = new Date(application.created_at)
                       const rawId = String(application.id)
-                      const isLongId = rawId.length > 8
-                      const registrationId = isLongId ? `REG-${createdAt.getFullYear()}` : `REG-${createdAt.getFullYear()}-${rawId.padStart(4, '0')}`
+                      const batchLabel = application.batch_name || 'Tanpa batch'
                       return (
                         <tr key={application.id}>
-                          <td className="position-code admin-reg-cell">{registrationId}{isLongId && <small className="admin-reg-id" title={`${registrationId}-${rawId}`}>{rawId}</small>}<span className="admin-table-subtext">{createdAt.toLocaleString('id-ID')}</span></td>
+                          <td className="position-code admin-reg-cell">{batchLabel}<small className="admin-reg-id" title={`${batchLabel} · ${rawId}`}>{rawId}</small><span className="admin-table-subtext">{createdAt.toLocaleString('id-ID')}</span></td>
                           <td className="position-name">
                             {application.applicant_name}
                             <span className="admin-table-subtext">NIP: {application.employee_number || '-'}</span>
