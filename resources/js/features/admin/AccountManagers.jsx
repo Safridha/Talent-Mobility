@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Database, FileSpreadsheet, KeyRound, MoreVertical, Plus, Shield, ShieldCheck, Trash2, Users } from 'lucide-react'
+import { FileSpreadsheet, KeyRound, MoreVertical, Plus, Shield, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { apiRequest } from '../../api'
 import SearchableSelect from '../../components/SearchableSelect'
 import { AdminTableSkeleton } from '../../components/Skeletons'
@@ -10,7 +10,6 @@ import { exportTable } from './exportTable'
 import { buildAccountsExport } from './exportSpecs'
 import SuccessPopup from '../../components/SuccessPopup'
 import ApplicantImportDialog from './ApplicantImportDialog'
-import EmployeeMasterManager from './EmployeeMasterManager'
 import { EDUCATION_OPTIONS } from '../account/employeeOptions'
 import { cleanNikInput, validateNik } from '../account/nikValidation'
 
@@ -401,6 +400,10 @@ export function AccountListManager({
   }
 
   function findMatchingDivisionId(account) {
+    if (account?.division_id) {
+      const byMasterId = divisions.find((division) => division.master_division_id === account.division_id)
+      if (byMasterId) return String(byMasterId.id)
+    }
     const candidates = [
       account?.division_name,
       String(account?.position_title || '').replace(/^(plt\.?|pjs\.?|pj\.?)?\s*(kepala\s+divisi|kadiv)\s*/i, ''),
@@ -413,6 +416,10 @@ export function AccountListManager({
   }
 
   function findMatchingDepartmentId(account) {
+    if (account?.department_id) {
+      const byMasterId = departments.find((department) => department.master_department_id === account.department_id)
+      if (byMasterId) return String(byMasterId.id)
+    }
     const matchedDivId = findMatchingDivisionId(account)
     const scopedDepartments = matchedDivId
       ? departments.filter((department) => String(department.division_id) === matchedDivId)
@@ -1181,14 +1188,6 @@ export function AccountManager({ session, organization }) {
     <section className="account-management-page">
       <nav aria-label="Jenis akun" className="account-type-tabs">
         <button
-          aria-pressed={accountType === 'master'}
-          className={accountType === 'master' ? 'account-type-tab active' : 'account-type-tab'}
-          onClick={() => setAccountType('master')}
-          type="button"
-        >
-          <Database size={17} /> Master Data
-        </button>
-        <button
           aria-pressed={accountType === 'applicant'}
           className={accountType === 'applicant' ? 'account-type-tab active' : 'account-type-tab'}
           onClick={() => setAccountType('applicant')}
@@ -1208,22 +1207,18 @@ export function AccountManager({ session, organization }) {
         )}
       </nav>
       {canManageAdminAccounts && accountType === 'admin' && (
-          <p className="admin-table-note">Buat akun kepala divisi, kepala departemen, atau admin operasional di sini memakai NIP. Akun dibuat dengan kata sandi awal dan admin wajib menggantinya serta melengkapi email saat masuk pertama.</p>
+        <p className="admin-table-note">Buat akun kepala divisi, kepala departemen, atau admin operasional di sini memakai NIP. Akun dibuat dengan kata sandi awal dan admin wajib menggantinya serta melengkapi email saat masuk pertama.</p>
       )}
-      {accountType === 'master' ? (
-        <EmployeeMasterManager />
-      ) : (
-        <AccountListManager
-          accountType={accountType}
-          canEdit={hasPermission('applicant_accounts.edit')}
-          canGrantAdmin={canManageAdminAccounts}
-          canPermanentlyDelete={hasPermission('applicant_accounts.delete')}
-          canResetPassword={hasPermission('applicant_accounts.reset_password')}
-          currentAdminId={session.admin.id}
-          key={accountType}
-          organization={organization}
-        />
-      )}
+      <AccountListManager
+        accountType={accountType}
+        canEdit={hasPermission('applicant_accounts.edit')}
+        canGrantAdmin={canManageAdminAccounts}
+        canPermanentlyDelete={hasPermission('applicant_accounts.delete')}
+        canResetPassword={hasPermission('applicant_accounts.reset_password')}
+        currentAdminId={session.admin.id}
+        key={accountType}
+        organization={organization}
+      />
     </section>
   )
 }

@@ -3,16 +3,18 @@ export const ADMIN_VIEW_ROUTES = {
   dashboard: 'dashboard',
   applications: 'lamaran',
   accounts: 'manajemen-akun',
-  units: 'unit-kerja',
+  masterData: 'master-data',
+  vacancies: 'lowongan',
   batches: 'batch-periode',
   audit: 'audit-log',
   theme: 'tema',
 }
 
 export const LEGACY_ADMIN_ROUTE_ALIASES = {
-  'admin/divisi': 'units',
-  'admin/departemen': 'units',
-  'admin/biro': 'units',
+  'admin/unit-kerja': 'vacancies',
+  'admin/divisi': 'vacancies',
+  'admin/departemen': 'vacancies',
+  'admin/biro': 'vacancies',
 }
 
 export const ADMIN_ROUTES = [

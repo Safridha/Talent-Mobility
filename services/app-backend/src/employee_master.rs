@@ -130,6 +130,26 @@ pub(super) async fn admin_update_employee_division(
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Divisi tidak ditemukan."));
     }
+    sqlx::query("UPDATE divisions SET name = $1 WHERE master_division_id = $2")
+        .bind(&name)
+        .bind(id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| {
+            master_write_error(
+                error,
+                "Nama divisi sudah digunakan pada Lowongan.",
+                "Divisi tidak dapat disinkronkan ke Lowongan.",
+            )
+        })?;
+    sqlx::query(
+        "UPDATE job_postings SET division = $1 WHERE division_id IN (SELECT id FROM divisions WHERE master_division_id = $2)",
+    )
+    .bind(&name)
+    .bind(id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
     record_admin_audit(
         &mut transaction,
         admin.id,
@@ -160,7 +180,7 @@ pub(super) async fn admin_delete_employee_division(
             master_write_error(
                 error,
                 "Divisi sudah ada.",
-                "Divisi masih memiliki departemen atau dipakai akun pelamar.",
+                "Divisi masih memiliki departemen, digunakan di Lowongan, atau dipakai akun pelamar.",
             )
         })?;
     if result.rows_affected() == 0 {
@@ -246,6 +266,26 @@ pub(super) async fn admin_update_employee_department(
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Departemen tidak ditemukan."));
     }
+    sqlx::query("UPDATE departments SET name = $1 WHERE master_department_id = $2")
+        .bind(&name)
+        .bind(id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| {
+            master_write_error(
+                error,
+                "Nama departemen sudah digunakan pada Lowongan.",
+                "Departemen tidak dapat disinkronkan ke Lowongan.",
+            )
+        })?;
+    sqlx::query(
+        "UPDATE job_postings SET department = $1 WHERE department_id IN (SELECT id FROM departments WHERE master_department_id = $2)",
+    )
+    .bind(&name)
+    .bind(id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
     record_admin_audit(
         &mut transaction,
         admin.id,
@@ -276,7 +316,7 @@ pub(super) async fn admin_delete_employee_department(
             master_write_error(
                 error,
                 "Departemen sudah ada.",
-                "Departemen masih memiliki biro atau dipakai akun pelamar.",
+                "Departemen masih memiliki biro, digunakan di Lowongan, atau dipakai akun pelamar.",
             )
         })?;
     if result.rows_affected() == 0 {

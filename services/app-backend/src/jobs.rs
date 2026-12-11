@@ -380,7 +380,7 @@ pub(super) async fn admin_list_organization(
     let admin = authorized_admin_context(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let divisions = sqlx::query_as::<_, DivisionRecord>(
-        "SELECT id, name, description, secretariat_name, secretariat_description FROM divisions WHERE ($1 IN ('super_admin', 'admin') OR ($1 = 'division_head' AND id = $2) OR ($1 = 'department_head' AND id = (SELECT division_id FROM departments WHERE id = $3))) ORDER BY name",
+        "SELECT id, name, description, secretariat_name, secretariat_description, master_division_id FROM divisions WHERE ($1 IN ('super_admin', 'admin') OR ($1 = 'division_head' AND id = $2) OR ($1 = 'department_head' AND id = (SELECT division_id FROM departments WHERE id = $3))) ORDER BY name",
     )
     .bind(&admin.admin_role)
     .bind(admin.division_id)
@@ -389,7 +389,7 @@ pub(super) async fn admin_list_organization(
     .await
     .map_err(internal_error)?;
     let departments = sqlx::query_as::<_, DepartmentRecord>(
-        "SELECT id, division_id, name, description FROM departments WHERE ($1 IN ('super_admin', 'admin') OR ($1 = 'division_head' AND division_id = $2) OR ($1 = 'department_head' AND id = $3)) ORDER BY name",
+        "SELECT id, division_id, name, description, master_department_id FROM departments WHERE ($1 IN ('super_admin', 'admin') OR ($1 = 'division_head' AND division_id = $2) OR ($1 = 'department_head' AND id = $3)) ORDER BY name",
     )
     .bind(&admin.admin_role)
     .bind(admin.division_id)
@@ -447,25 +447,50 @@ pub(super) async fn admin_create_division(
     Json(request): Json<DivisionRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let actor = authorized_super_admin(&state.pool, &headers).await?;
-    let name = validate_organization_name(&request.name)?;
     let description = validate_organization_description(&request.description)?;
     let secretariat_name = validate_optional_organization_name(&request.secretariat_name)?;
     let secretariat_description =
         validate_organization_description(&request.secretariat_description)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    let (name, master_division_id) = if let Some(master_id) = request.master_division_id {
+        let master_name = sqlx::query_scalar::<_, String>(
+            "SELECT name FROM employee_divisions WHERE id = $1",
+        )
+        .bind(master_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(internal_error)?
+        .ok_or(ApiError::BadRequest(
+            "Divisi Master Data yang dipilih tidak ditemukan.",
+        ))?;
+        (master_name, Some(master_id))
+    } else {
+        let validated_name = validate_organization_name(&request.name)?;
+        let matched_master_id = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM employee_divisions WHERE lower(btrim(name)) = lower(btrim($1)) LIMIT 1",
+        )
+        .bind(&validated_name)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+        (validated_name, matched_master_id)
+    };
     let id = match sqlx::query_scalar::<_, i64>(
-        "INSERT INTO divisions (name, description, secretariat_name, secretariat_description) VALUES ($1, $2, $3, $4) RETURNING id",
+        "INSERT INTO divisions (name, description, secretariat_name, secretariat_description, master_division_id) VALUES ($1, $2, $3, $4, $5) RETURNING id",
     )
     .bind(&name)
     .bind(&description)
     .bind(&secretariat_name)
     .bind(&secretariat_description)
+    .bind(master_division_id)
     .fetch_one(&mut *transaction)
     .await
     {
         Ok(id) => id,
         Err(error) if is_unique_violation(&error) => {
-            return Err(ApiError::Conflict("Nama divisi sudah digunakan."));
+            return Err(ApiError::Conflict(
+                "Divisi ini sudah terdaftar pada Lowongan.",
+            ));
         }
         Err(error) => return Err(internal_error(error)),
     };
@@ -477,6 +502,7 @@ pub(super) async fn admin_create_division(
         &id.to_string(),
         json!({
             "name": name,
+            "master_division_id": master_division_id,
             "description": description,
             "secretariat_name": secretariat_name,
             "secretariat_description": secretariat_description,
@@ -495,20 +521,37 @@ pub(super) async fn admin_update_division(
     Json(request): Json<DivisionRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let actor = authorized_super_admin(&state.pool, &headers).await?;
-    let name = validate_organization_name(&request.name)?;
     let description = validate_organization_description(&request.description)?;
     let secretariat_name = validate_optional_organization_name(&request.secretariat_name)?;
     let secretariat_description =
         validate_organization_description(&request.secretariat_description)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let previous = sqlx::query_as::<_, (String, String, String, String)>(
-        "SELECT name, description, secretariat_name, secretariat_description FROM divisions WHERE id = $1 FOR UPDATE",
+    let previous = sqlx::query_as::<_, (String, String, String, String, Option<i64>)>(
+        "SELECT name, description, secretariat_name, secretariat_description, master_division_id FROM divisions WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *transaction)
     .await
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Divisi tidak ditemukan."))?;
+    let (name, master_division_id) = if let Some(master_id) = request.master_division_id {
+        let master_name = sqlx::query_scalar::<_, String>(
+            "SELECT name FROM employee_divisions WHERE id = $1",
+        )
+        .bind(master_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(internal_error)?
+        .ok_or(ApiError::BadRequest(
+            "Divisi Master Data yang dipilih tidak ditemukan.",
+        ))?;
+        (master_name, Some(master_id))
+    } else if !request.name.trim().is_empty() {
+        let validated_name = validate_organization_name(&request.name)?;
+        (validated_name, previous.4)
+    } else {
+        (previous.0.clone(), previous.4)
+    };
     if secretariat_name.is_empty() {
         let secretariat_is_in_use: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM job_postings WHERE division_id = $1 AND target_level = 'secretariat')",
@@ -524,13 +567,14 @@ pub(super) async fn admin_update_division(
         }
     }
     let result = sqlx::query(
-        "UPDATE divisions SET name = $2, description = $3, secretariat_name = $4, secretariat_description = $5 WHERE id = $1",
+        "UPDATE divisions SET name = $2, description = $3, secretariat_name = $4, secretariat_description = $5, master_division_id = $6 WHERE id = $1",
     )
         .bind(id)
         .bind(&name)
         .bind(&description)
         .bind(&secretariat_name)
         .bind(&secretariat_description)
+        .bind(master_division_id)
         .execute(&mut *transaction)
         .await;
     match result {
@@ -566,12 +610,14 @@ pub(super) async fn admin_update_division(
         json!({
             "before": {
                 "name": previous.0,
+                "master_division_id": previous.4,
                 "description": previous.1,
                 "secretariat_name": previous.2,
                 "secretariat_description": previous.3,
             },
             "after": {
                 "name": name,
+                "master_division_id": master_division_id,
                 "description": description,
                 "secretariat_name": secretariat_name,
                 "secretariat_description": secretariat_description,
@@ -631,31 +677,65 @@ pub(super) async fn admin_create_department(
     Json(request): Json<CreateDepartmentRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let actor = authorized_super_admin(&state.pool, &headers).await?;
-    let name = validate_organization_name(&request.name)?;
     let description = validate_organization_description(&request.description)?;
-    let division_exists: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM divisions WHERE id = $1)")
-            .bind(request.division_id)
-            .fetch_one(&state.pool)
-            .await
-            .map_err(internal_error)?;
-    if !division_exists {
-        return Err(ApiError::BadRequest("Divisi yang dipilih tidak ditemukan."));
-    }
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    let parent_division = sqlx::query_as::<_, (i64, Option<i64>)>(
+        "SELECT id, master_division_id FROM divisions WHERE id = $1",
+    )
+    .bind(request.division_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(internal_error)?
+    .ok_or(ApiError::BadRequest("Divisi yang dipilih tidak ditemukan."))?;
+    let (name, master_department_id) = if let Some(master_id) = request.master_department_id {
+        let (master_name, master_div_id) = sqlx::query_as::<_, (String, i64)>(
+            "SELECT name, division_id FROM employee_departments WHERE id = $1",
+        )
+        .bind(master_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(internal_error)?
+        .ok_or(ApiError::BadRequest(
+            "Departemen Master Data yang dipilih tidak ditemukan.",
+        ))?;
+        if let Some(parent_master_div_id) = parent_division.1 {
+            if parent_master_div_id != master_div_id {
+                return Err(ApiError::BadRequest(
+                    "Departemen Master Data tidak termasuk dalam divisi yang dipilih.",
+                ));
+            }
+        }
+        (master_name, Some(master_id))
+    } else {
+        let validated_name = validate_organization_name(&request.name)?;
+        let matched_master_id = if let Some(parent_master_div_id) = parent_division.1 {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT id FROM employee_departments WHERE division_id = $1 AND lower(btrim(name)) = lower(btrim($2)) LIMIT 1",
+            )
+            .bind(parent_master_div_id)
+            .bind(&validated_name)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(internal_error)?
+        } else {
+            None
+        };
+        (validated_name, matched_master_id)
+    };
     let id = match sqlx::query_scalar::<_, i64>(
-        "INSERT INTO departments (division_id, name, description) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO departments (division_id, name, description, master_department_id) VALUES ($1, $2, $3, $4) RETURNING id",
     )
     .bind(request.division_id)
     .bind(&name)
     .bind(&description)
+    .bind(master_department_id)
     .fetch_one(&mut *transaction)
     .await
     {
         Ok(id) => id,
         Err(error) if is_unique_violation(&error) => {
             return Err(ApiError::Conflict(
-                "Nama departemen sudah ada di divisi ini.",
+                "Departemen ini sudah terdaftar di divisi tersebut.",
             ));
         }
         Err(error) => return Err(internal_error(error)),
@@ -668,6 +748,7 @@ pub(super) async fn admin_create_department(
         &id.to_string(),
         json!({
             "division_id": request.division_id,
+            "master_department_id": master_department_id,
             "name": name,
             "description": description,
         }),
@@ -687,23 +768,50 @@ pub(super) async fn admin_update_department(
     Json(request): Json<OrganizationNameRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let actor = authorized_super_admin(&state.pool, &headers).await?;
-    let name = validate_organization_name(&request.name)?;
     let description = validate_organization_description(&request.description)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let previous = sqlx::query_as::<_, (String, String, i64)>(
-        "SELECT name, description, division_id FROM departments WHERE id = $1 FOR UPDATE",
+    let previous = sqlx::query_as::<_, (String, String, i64, Option<i64>, Option<i64>)>(
+        "SELECT dp.name, dp.description, dp.division_id, dp.master_department_id, d.master_division_id FROM departments dp JOIN divisions d ON d.id = dp.division_id WHERE dp.id = $1 FOR UPDATE OF dp",
     )
     .bind(id)
     .fetch_optional(&mut *transaction)
     .await
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Departemen tidak ditemukan."))?;
-    let result = sqlx::query("UPDATE departments SET name = $2, description = $3 WHERE id = $1")
-        .bind(id)
-        .bind(&name)
-        .bind(&description)
-        .execute(&mut *transaction)
-        .await;
+    let (name, master_department_id) = if let Some(master_id) = request.master_department_id {
+        let (master_name, master_div_id) = sqlx::query_as::<_, (String, i64)>(
+            "SELECT name, division_id FROM employee_departments WHERE id = $1",
+        )
+        .bind(master_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(internal_error)?
+        .ok_or(ApiError::BadRequest(
+            "Departemen Master Data yang dipilih tidak ditemukan.",
+        ))?;
+        if let Some(parent_master_div_id) = previous.4 {
+            if parent_master_div_id != master_div_id {
+                return Err(ApiError::BadRequest(
+                    "Departemen Master Data tidak termasuk dalam divisi induk ini.",
+                ));
+            }
+        }
+        (master_name, Some(master_id))
+    } else if !request.name.trim().is_empty() {
+        let validated_name = validate_organization_name(&request.name)?;
+        (validated_name, previous.3)
+    } else {
+        (previous.0.clone(), previous.3)
+    };
+    let result = sqlx::query(
+        "UPDATE departments SET name = $2, description = $3, master_department_id = $4 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&name)
+    .bind(&description)
+    .bind(master_department_id)
+    .execute(&mut *transaction)
+    .await;
     match result {
         Ok(result) if result.rows_affected() == 0 => {
             return Err(ApiError::NotFound("Departemen tidak ditemukan."));
@@ -729,8 +837,18 @@ pub(super) async fn admin_update_department(
         "department",
         &id.to_string(),
         json!({
-            "before": { "name": previous.0, "description": previous.1, "division_id": previous.2 },
-            "after": { "name": name, "description": description, "division_id": previous.2 },
+            "before": {
+                "name": previous.0,
+                "master_department_id": previous.3,
+                "description": previous.1,
+                "division_id": previous.2
+            },
+            "after": {
+                "name": name,
+                "master_department_id": master_department_id,
+                "description": description,
+                "division_id": previous.2
+            },
         }),
     )
     .await

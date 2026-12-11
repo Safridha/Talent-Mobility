@@ -20,7 +20,7 @@ function includesText(value, query) {
   return value.toLocaleLowerCase('id').includes(query)
 }
 
-export default function EmployeeMasterManager() {
+export default function EmployeeMasterManager({ onChanged } = {}) {
   const [master, setMaster] = useState({ divisions: [], departments: [], bureaus: [] })
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -147,6 +147,7 @@ export default function EmployeeMasterManager() {
       setNotice(`${meta.title} berhasil ${form.id ? 'diperbarui' : 'ditambahkan'}.`)
       setForm(null)
       await load()
+      onChanged?.()
     } catch (requestError) {
       setFormError(requestError.message)
     } finally {
@@ -163,6 +164,7 @@ export default function EmployeeMasterManager() {
       setNotice(`${KINDS[pendingDelete.kind].title} berhasil dihapus.`)
       setPendingDelete(null)
       await load()
+      onChanged?.()
     } catch (requestError) {
       setDeleteError(requestError.message)
     } finally {

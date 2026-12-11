@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { apiRequest } from '../../api'
 import SearchableSelect from '../../components/SearchableSelect'
@@ -9,7 +9,17 @@ import { useAdminPagination } from './useAdminPagination'
 import { exportTable } from './exportTable'
 import SuccessPopup from '../../components/SuccessPopup'
 
-export function OrganizationManager({ level, organization, isLoading, onRefresh }) {
+const EMPTY_LIST = []
+const EMPTY_VACANCY_ORG = { divisions: EMPTY_LIST, departments: EMPTY_LIST, bureaus: EMPTY_LIST }
+const EMPTY_MASTER_DATA = { divisions: EMPTY_LIST, departments: EMPTY_LIST, bureaus: EMPTY_LIST }
+
+export function VacancyUnitLevelManager({
+  level,
+  vacancyOrganization = EMPTY_VACANCY_ORG,
+  masterData = EMPTY_MASTER_DATA,
+  isLoading,
+  onRefresh,
+}) {
   const definitions = {
     divisions: { label: 'Divisi', collection: 'divisions', path: '/admin/divisions' },
     departments: {
@@ -30,10 +40,15 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
     },
   }
   const definition = definitions[level]
-  const items = organization[definition.collection]
-  const parents = definition.parentCollection ? organization[definition.parentCollection] : []
+  const items = vacancyOrganization[definition.collection] ?? EMPTY_LIST
+  const parents = definition.parentCollection ? (vacancyOrganization[definition.parentCollection] ?? EMPTY_LIST) : EMPTY_LIST
+  const masterDivisions = masterData.divisions ?? EMPTY_LIST
+  const masterDepartments = masterData.departments ?? EMPTY_LIST
+
   const [form, setForm] = useState({
     name: '',
+    master_division_id: '',
+    master_department_id: '',
     description: '',
     secretariat_name: '',
     secretariat_description: '',
@@ -51,20 +66,69 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
   const [pendingDelete, setPendingDelete] = useState(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
+  const editingItem = useMemo(
+    () => (editingId ? items.find((item) => item.id === editingId) ?? null : null),
+    [editingId, items],
+  )
+
+  const usedMasterDivisionIds = useMemo(() => new Set(
+    (vacancyOrganization.divisions ?? [])
+      .filter((division) => division.id !== editingId && division.master_division_id)
+      .map((division) => division.master_division_id),
+  ), [editingId, vacancyOrganization.divisions])
+
+  const availableMasterDivisionOptions = useMemo(() => (
+    masterDivisions
+      .filter((masterDiv) => !usedMasterDivisionIds.has(masterDiv.id))
+      .map((masterDiv) => ({ value: String(masterDiv.id), label: masterDiv.name }))
+  ), [masterDivisions, usedMasterDivisionIds])
+
+  const selectedVacancyDivision = useMemo(() => {
+    if (level !== 'departments') return null
+    const targetDivisionId = editingItem ? editingItem.division_id : Number(parentId)
+    if (!targetDivisionId) return null
+    return (vacancyOrganization.divisions ?? []).find((division) => division.id === targetDivisionId) ?? null
+  }, [editingItem, level, parentId, vacancyOrganization.divisions])
+
+  const usedMasterDepartmentIds = useMemo(() => new Set(
+    (vacancyOrganization.departments ?? [])
+      .filter((department) => department.id !== editingId && department.master_department_id)
+      .map((department) => department.master_department_id),
+  ), [editingId, vacancyOrganization.departments])
+
+  const availableMasterDepartmentOptions = useMemo(() => {
+    if (level !== 'departments' || !selectedVacancyDivision?.master_division_id) return []
+    return masterDepartments
+      .filter((masterDept) => (
+        masterDept.division_id === selectedVacancyDivision.master_division_id
+        && !usedMasterDepartmentIds.has(masterDept.id)
+      ))
+      .map((masterDept) => ({ value: String(masterDept.id), label: masterDept.name }))
+  }, [level, masterDepartments, selectedVacancyDivision, usedMasterDepartmentIds])
+
   function resetForm() {
-    setForm({ name: '', description: '', secretariat_name: '', secretariat_description: '', unit_type: 'biro' })
+    setForm({
+      name: '',
+      master_division_id: '',
+      master_department_id: '',
+      description: '',
+      secretariat_name: '',
+      secretariat_description: '',
+      unit_type: 'biro',
+    })
     setParentId('')
     setEditingId(null)
     setIsCreateModalOpen(false)
   }
 
   function getParentName(item) {
+    if (!item) return '-'
     if (level === 'departments') {
-      return organization.divisions.find((division) => division.id === item.division_id)?.name || 'Divisi tidak ditemukan'
+      return vacancyOrganization.divisions.find((division) => division.id === item.division_id)?.name || 'Divisi tidak ditemukan'
     }
     if (level === 'bureaus') {
-      const department = organization.departments.find((entry) => entry.id === item.department_id)
-      const division = organization.divisions.find((entry) => entry.id === department?.division_id)
+      const department = vacancyOrganization.departments.find((entry) => entry.id === item.department_id)
+      const division = vacancyOrganization.divisions.find((entry) => entry.id === department?.division_id)
       return `${division?.name || 'Divisi'} / ${department?.name || 'Departemen'}`
     }
     return '-'
@@ -72,7 +136,7 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
 
   function getParentOptionName(parent) {
     if (level !== 'bureaus') return parent.name
-    const division = organization.divisions.find((item) => item.id === parent.division_id)
+    const division = vacancyOrganization.divisions.find((item) => item.id === parent.division_id)
     return `${division?.name || 'Divisi tidak ditemukan'} / ${parent.name}`
   }
 
@@ -90,7 +154,7 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
       getParentName(item),
     ].join(' ').toLocaleLowerCase('id').includes(query)
     const department = level === 'bureaus'
-      ? organization.departments.find((entry) => entry.id === item.department_id)
+      ? vacancyOrganization.departments.find((entry) => entry.id === item.department_id)
       : null
     const matchesDivision = level !== 'bureaus'
       || divisionFilter === 'all'
@@ -106,19 +170,37 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
     event.preventDefault()
     setError('')
     setNotice('')
+
+    if (level === 'divisions' && !form.master_division_id) {
+      setError('Pilih divisi dari Master Data terlebih dahulu.')
+      return
+    }
+    if (level === 'departments' && !editingId && !parentId) {
+      setError('Pilih divisi induk terlebih dahulu.')
+      return
+    }
+    if (level === 'departments' && !form.master_department_id) {
+      setError('Pilih departemen dari Master Data terlebih dahulu.')
+      return
+    }
+
     setIsSaving(true)
     const body = {
-      name: form.name.trim(),
       description: form.description.trim(),
     }
     if (level === 'divisions') {
+      body.master_division_id = Number(form.master_division_id)
       body.secretariat_name = form.secretariat_name.trim()
       body.secretariat_description = form.secretariat_description.trim()
+    } else if (level === 'departments') {
+      body.master_department_id = Number(form.master_department_id)
+      if (!editingId) body.division_id = Number(parentId)
+    } else {
+      body.name = form.name.trim()
+      body.unit_type = form.unit_type
+      if (!editingId) body.department_id = Number(parentId)
     }
-    if (level === 'bureaus') body.unit_type = form.unit_type
-    if (!editingId && definition.parentField) {
-      body[definition.parentField] = Number(parentId)
-    }
+
     try {
       await apiRequest(editingId ? `${definition.path}/${editingId}` : definition.path, {
         method: editingId ? 'PUT' : 'POST',
@@ -156,12 +238,14 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
     setEditingId(item.id)
     setForm({
       name: item.name,
+      master_division_id: item.master_division_id ? String(item.master_division_id) : '',
+      master_department_id: item.master_department_id ? String(item.master_department_id) : '',
       description: item.description || '',
       secretariat_name: item.secretariat_name || '',
       secretariat_description: item.secretariat_description || '',
       unit_type: item.unit_type || 'biro',
     })
-    setParentId('')
+    setParentId(item.division_id ? String(item.division_id) : item.department_id ? String(item.department_id) : '')
     setError('')
     setNotice('')
   }
@@ -173,32 +257,89 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
     setIsCreateModalOpen(true)
   }
 
+  const isSubmitDisabled = isSaving
+    || (definition.parentField && !editingId && !parents.length)
+    || (level === 'divisions' && !availableMasterDivisionOptions.length)
+    || (level === 'departments' && (!selectedVacancyDivision || !availableMasterDepartmentOptions.length))
+
   const editorForm = (
     <form className={isCreateModalOpen ? 'organization-form admin-popup-form' : 'organization-form'} onSubmit={handleSubmit}>
-        <p className="organization-help admin-form-wide"><em>*</em> Wajib diisi. Kolom bertanda (opsional) boleh dikosongkan.</p>
+      <p className="organization-help admin-form-wide"><em>*</em> Wajib diisi. Kolom bertanda (opsional) boleh dikosongkan.</p>
+      {level === 'departments' && (
         <label>
-          <span>{definition.label} <em>*</em></span>
-          <input maxLength={160} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required value={form.name} />
+          <span>{definition.parentLabel} {!editingId && <em>*</em>}</span>
+          <SearchableSelect
+            disabled={Boolean(editingId) || !parents.length}
+            onChange={(value) => {
+              setParentId(value)
+              setForm((current) => ({ ...current, master_department_id: '' }))
+            }}
+            options={editingId
+              ? [{ value: getParentName(editingItem), label: getParentName(editingItem) }]
+              : parents.map((parent) => ({ value: String(parent.id), label: getParentOptionName(parent) }))}
+            placeholder="Pilih divisi lowongan"
+            required={!editingId}
+            value={editingId ? getParentName(editingItem) : parentId}
+          />
         </label>
-        {definition.parentField && (
+      )}
+      {level === 'divisions' && (
+        <label>
+          <span>Divisi (dari Master Data) <em>*</em></span>
+          <SearchableSelect
+            disabled={!availableMasterDivisionOptions.length}
+            onChange={(value) => setForm((current) => ({ ...current, master_division_id: value }))}
+            options={availableMasterDivisionOptions}
+            placeholder={availableMasterDivisionOptions.length ? 'Pilih divisi dari Master Data' : 'Semua divisi Master Data sudah terdaftar'}
+            required
+            value={form.master_division_id}
+          />
+          {!availableMasterDivisionOptions.length && (
+            <small className="organization-help">Tambahkan divisi baru di menu Master Data terlebih dahulu agar muncul di pilihan ini.</small>
+          )}
+        </label>
+      )}
+      {level === 'departments' && (
+        <label>
+          <span>Departemen (dari Master Data) <em>*</em></span>
+          <SearchableSelect
+            disabled={!selectedVacancyDivision || !availableMasterDepartmentOptions.length}
+            onChange={(value) => setForm((current) => ({ ...current, master_department_id: value }))}
+            options={availableMasterDepartmentOptions}
+            placeholder={
+              !selectedVacancyDivision
+                ? 'Pilih divisi terlebih dahulu'
+                : availableMasterDepartmentOptions.length
+                  ? 'Pilih departemen dari Master Data'
+                  : 'Semua departemen Master Data untuk divisi ini sudah terdaftar'
+            }
+            required
+            value={form.master_department_id}
+          />
+          {selectedVacancyDivision && !availableMasterDepartmentOptions.length && (
+            <small className="organization-help">Tambahkan departemen baru pada divisi ini melalui menu Master Data agar muncul di pilihan ini.</small>
+          )}
+        </label>
+      )}
+      {level === 'bureaus' && (
+        <>
+          <label>
+            <span>{definition.label} <em>*</em></span>
+            <input maxLength={160} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required value={form.name} />
+          </label>
           <label>
             <span>{definition.parentLabel} {!editingId && <em>*</em>}</span>
             <SearchableSelect
               disabled={Boolean(editingId) || !parents.length}
               onChange={setParentId}
               options={editingId
-                ? [{
-                    value: getParentName(items.find((item) => item.id === editingId)),
-                    label: getParentName(items.find((item) => item.id === editingId)),
-                  }]
+                ? [{ value: getParentName(editingItem), label: getParentName(editingItem) }]
                 : parents.map((parent) => ({ value: String(parent.id), label: getParentOptionName(parent) }))}
               placeholder={`Pilih ${definition.parentLabel.toLocaleLowerCase('id')}`}
               required={!editingId}
-              value={editingId ? getParentName(items.find((item) => item.id === editingId)) : parentId}
+              value={editingId ? getParentName(editingItem) : parentId}
             />
           </label>
-        )}
-        {level === 'bureaus' && (
           <label>
             <span>Jenis unit <em>*</em></span>
             <SearchableSelect
@@ -208,35 +349,36 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
               value={form.unit_type}
             />
           </label>
-        )}
-        <label>
-          <span>Deskripsi {definition.label.toLocaleLowerCase('id')} (opsional)</span>
-          <textarea maxLength={4000} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={4} value={form.description} />
-        </label>
-        {level === 'divisions' && (
-          <>
-            <label>
-              <span>Sekretariat Divisi (opsional)</span>
-              <input maxLength={160} onChange={(event) => setForm((current) => ({ ...current, secretariat_name: event.target.value }))} value={form.secretariat_name} />
-            </label>
-            <label>
-              <span>Deskripsi Sekretariat Divisi (opsional)</span>
-              <textarea maxLength={4000} onChange={(event) => setForm((current) => ({ ...current, secretariat_description: event.target.value }))} rows={4} value={form.secretariat_description} />
-            </label>
-          </>
-        )}
-        {definition.parentField && !parents.length && (
-          <p className="organization-help">Tambahkan {definition.parentLabel.toLocaleLowerCase('id')} terlebih dahulu agar dapat menghubungkan data ini.</p>
-        )}
-        {error && <p className="admin-alert error" role="alert">{error}</p>}
-        <div className="organization-form-actions">
-          {editingId && <button className="detail-button" onClick={resetForm} type="button">Batal edit</button>}
-          {isCreateModalOpen && <button className="detail-button" onClick={resetForm} type="button">Batal</button>}
-          <button className="apply-button" disabled={isSaving || (definition.parentField && !editingId && !parents.length)} type="submit">
-            {isSaving ? 'Menyimpan...' : editingId ? 'Simpan perubahan' : `Tambah ${definition.label.toLocaleLowerCase('id')}`}
-          </button>
-        </div>
-  </form>
+        </>
+      )}
+      <label>
+        <span>Deskripsi {definition.label.toLocaleLowerCase('id')} (opsional)</span>
+        <textarea maxLength={4000} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={4} value={form.description} />
+      </label>
+      {level === 'divisions' && (
+        <>
+          <label>
+            <span>Sekretariat Divisi (opsional)</span>
+            <input maxLength={160} onChange={(event) => setForm((current) => ({ ...current, secretariat_name: event.target.value }))} value={form.secretariat_name} />
+          </label>
+          <label>
+            <span>Deskripsi Sekretariat Divisi (opsional)</span>
+            <textarea maxLength={4000} onChange={(event) => setForm((current) => ({ ...current, secretariat_description: event.target.value }))} rows={4} value={form.secretariat_description} />
+          </label>
+        </>
+      )}
+      {definition.parentField && !parents.length && (
+        <p className="organization-help">Tambahkan {definition.parentLabel.toLocaleLowerCase('id')} terlebih dahulu agar dapat menghubungkan data ini.</p>
+      )}
+      {error && <p className="admin-alert error" role="alert">{error}</p>}
+      <div className="organization-form-actions">
+        {editingId && <button className="detail-button" onClick={resetForm} type="button">Batal edit</button>}
+        {isCreateModalOpen && <button className="detail-button" onClick={resetForm} type="button">Batal</button>}
+        <button className="apply-button" disabled={isSubmitDisabled} type="submit">
+          {isSaving ? 'Menyimpan...' : editingId ? 'Simpan perubahan' : `Tambah ${definition.label.toLocaleLowerCase('id')}`}
+        </button>
+      </div>
+    </form>
   )
 
   return (
@@ -267,7 +409,7 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
                   setDivisionFilter(value)
                   setParentFilter('all')
                 },
-                options: organization.divisions.map((division) => ({
+                options: vacancyOrganization.divisions.map((division) => ({
                   value: String(division.id),
                   label: division.name,
                 })),
@@ -293,12 +435,12 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
         search={search}
         searchPlaceholder={`Cari ${definition.label.toLocaleLowerCase('id')}${definition.parentField ? ' atau induknya' : ''}...`}
         onDownload={(format, context) => exportTable(format, {
-          filename: level,
+          filename: `lowongan-${level}`,
           title: level === 'divisions'
-            ? 'Daftar Divisi'
+            ? 'Daftar Divisi Lowongan'
             : level === 'departments'
-              ? 'Daftar Departemen'
-              : 'Daftar Biro dan Bengkel',
+              ? 'Daftar Departemen Lowongan'
+              : 'Daftar Biro dan Bengkel Lowongan',
           subtitle: `${filteredItems.length} data`,
           headers: level === 'divisions'
             ? ['Divisi', 'Deskripsi', 'Sekretariat', 'Deskripsi sekretariat']
@@ -315,7 +457,7 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
       />
       <div className="admin-table-scroll">
         {isLoading ? (
-          <AdminTableSkeleton columns={level === 'divisions' ? 5 : 4} label="Memuat struktur organisasi" rows={5} />
+          <AdminTableSkeleton columns={level === 'divisions' ? 5 : 4} label="Memuat data lowongan unit kerja" rows={5} />
         ) : filteredItems.length ? (
           <table className="admin-table organization-table">
             <thead>
@@ -377,12 +519,18 @@ export function OrganizationManager({ level, organization, isLoading, onRefresh 
     </section>
   )
 }
-export function UnitWorkManager({ organization, isLoading, onRefresh }) {
+
+export function VacancyUnitManager({
+  vacancyOrganization = EMPTY_VACANCY_ORG,
+  masterData = EMPTY_MASTER_DATA,
+  isLoading,
+  onRefresh,
+}) {
   const [level, setLevel] = useState('divisions')
   const levels = [
-    { id: 'divisions', label: 'Divisi', count: organization.divisions.length, guide: 'Divisi adalah unit induk dan tidak memiliki filter induk.' },
-    { id: 'departments', label: 'Departemen', count: organization.departments.length, guide: 'Pilih filter Divisi untuk melihat departemen di bawahnya.' },
-    { id: 'bureaus', label: 'Biro / Bengkel', count: organization.bureaus.length, guide: 'Pilih Divisi, lalu Departemen untuk melihat biro atau bengkel di bawahnya.' },
+    { id: 'divisions', label: 'Divisi', count: vacancyOrganization.divisions.length, guide: 'Pilih Divisi dari Master Data untuk dibuka sebagai tujuan lowongan.' },
+    { id: 'departments', label: 'Departemen', count: vacancyOrganization.departments.length, guide: 'Pilih Divisi, lalu pilih Departemen dari Master Data untuk dibuka sebagai tujuan lowongan.' },
+    { id: 'bureaus', label: 'Biro / Bengkel', count: vacancyOrganization.bureaus.length, guide: 'Pilih Divisi, lalu Departemen untuk melihat atau menambah biro / bengkel tujuan lowongan.' },
   ]
   const activeLevel = levels.find((item) => item.id === level)
 
@@ -391,9 +539,9 @@ export function UnitWorkManager({ organization, isLoading, onRefresh }) {
       <header className="admin-unit-work-header">
         <div>
           <h2>Kelola Lowongan Unit Kerja</h2>
-          <p>Kelola data lowongan unit kerja dengan urutan Divisi, Departemen, lalu Biro / Bengkel.</p>
+          <p>Pilih Divisi dan Departemen dari Master Data, lalu kelola Biro / Bengkel yang dibuka untuk lowongan.</p>
         </div>
-        <ul aria-label="Jumlah unit kerja" className="admin-unit-work-counts">
+        <ul aria-label="Jumlah unit kerja lowongan" className="admin-unit-work-counts">
           {levels.map((item) => (
             <li key={item.id}>
               <strong>{item.count}</strong>
@@ -402,7 +550,7 @@ export function UnitWorkManager({ organization, isLoading, onRefresh }) {
           ))}
         </ul>
       </header>
-      <div aria-label="Tingkat unit kerja" className="admin-unit-level-tabs" role="tablist">
+      <div aria-label="Tingkat unit kerja lowongan" className="admin-unit-level-tabs" role="tablist">
         {levels.map((item) => (
           <button
             aria-selected={level === item.id}
@@ -419,21 +567,24 @@ export function UnitWorkManager({ organization, isLoading, onRefresh }) {
         ))}
       </div>
       <p className="admin-unit-work-guide">
-        <strong>{activeLevel?.label}:</strong> {activeLevel?.guide} Tambah data dengan tombol Tambah, lalu gunakan Edit atau Hapus pada kolom Aksi. Unit yang memiliki bawahan atau masih digunakan tidak dapat dihapus.
+        <strong>{activeLevel?.label}:</strong> {activeLevel?.guide} Perubahan nama divisi atau departemen dilakukan dari menu Master Data agar selalu selaras.
       </p>
       <div
         aria-labelledby={`unit-work-tab-${level}`}
         id="unit-work-panel"
         role="tabpanel"
       >
-        <OrganizationManager
+        <VacancyUnitLevelManager
           isLoading={isLoading}
           key={level}
           level={level}
+          masterData={masterData}
           onRefresh={onRefresh}
-          organization={organization}
+          vacancyOrganization={vacancyOrganization}
         />
       </div>
     </section>
   )
 }
+
+export { VacancyUnitManager as UnitWorkManager, VacancyUnitLevelManager as OrganizationManager }

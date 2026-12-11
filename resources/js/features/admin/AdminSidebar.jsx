@@ -3,7 +3,7 @@ import { Search } from 'lucide-react'
 
 const GROUPS = [
   { label: 'Utama', ids: ['dashboard', 'applications'] },
-  { label: 'Pengaturan', ids: ['accounts', 'units', 'batches', 'theme'] },
+  { label: 'Pengaturan', ids: ['accounts', 'masterData', 'vacancies', 'batches', 'theme'] },
   { label: 'Keamanan', ids: ['audit'] },
 ]
 

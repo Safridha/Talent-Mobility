@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Bell, Building2, CalendarDays, CalendarRange, CheckCheck, CheckCircle2, Clock, Eye, FileText, Inbox, Layers, LayoutGrid, MessageSquare, Palette, Search, ShieldCheck, Users, X, XCircle } from 'lucide-react'
+import { ArrowRight, Bell, Building2, CalendarDays, CalendarRange, CheckCheck, CheckCircle2, Clock, Database, Eye, FileText, Inbox, Layers, LayoutGrid, MessageSquare, Palette, Search, ShieldCheck, Users, X, XCircle } from 'lucide-react'
 import { apiDownload, apiRequest } from '../../api'
 import Brand from '../../components/Brand'
 import AccountSettingsMenu from '../../components/account/AccountSettingsMenu'
@@ -16,7 +16,8 @@ import { exportTable } from './exportTable'
 import { buildApplicationsExport } from './exportSpecs'
 import SuccessPopup from '../../components/SuccessPopup'
 import PushNotificationControl from '../../components/PushNotificationControl'
-import { UnitWorkManager } from './OrganizationManagers'
+import { VacancyUnitManager } from './OrganizationManagers'
+import EmployeeMasterManager from './EmployeeMasterManager'
 import BatchManager from './BatchManager'
 import ThemeManager from './ThemeManager'
 import { AdminDashboardSkeleton, AdminTableSkeleton, NotificationListSkeleton } from '../../components/Skeletons'
@@ -36,7 +37,8 @@ const ADMIN_VIEW_PRESENTATION = {
   dashboard: { label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutGrid },
   applications: { label: 'Lamaran Masuk', shortLabel: 'Lamaran', icon: FileText },
   accounts: { label: 'Manajemen Akun', shortLabel: 'Akun', icon: Users },
-  units: { label: 'Lowongan', shortLabel: 'Lowongan', icon: Building2 },
+  masterData: { label: 'Master Data', shortLabel: 'Master', icon: Database },
+  vacancies: { label: 'Lowongan', shortLabel: 'Lowongan', icon: Building2 },
   batches: { label: 'Batch Periode', shortLabel: 'Batch', icon: CalendarRange },
   audit: { label: 'Riwayat Audit', shortLabel: 'Audit', icon: ShieldCheck },
   theme: { label: 'Tema', shortLabel: 'Tema', icon: Palette },
@@ -129,9 +131,14 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
     queryFn: () => apiRequest('/admin/applications'),
     enabled: canViewApplications,
   })
-  const organizationQuery = useQuery({
+  const vacancyOrganizationQuery = useQuery({
     queryKey: queryKeys.adminOrganization,
     queryFn: () => apiRequest('/admin/organization'),
+    enabled: canViewOrganizationOptions,
+  })
+  const masterDataQuery = useQuery({
+    queryKey: queryKeys.adminEmployeeMaster,
+    queryFn: () => apiRequest('/admin/employee-master'),
     enabled: canViewOrganizationOptions,
   })
   const adminNotificationsQuery = useQuery({
@@ -142,7 +149,8 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
   })
   const metrics = dashboardQuery.data
   const applications = applicationsQuery.data?.data ?? []
-  const organization = organizationQuery.data ?? { divisions: [], departments: [], bureaus: [] }
+  const vacancyOrganization = vacancyOrganizationQuery.data ?? { divisions: [], departments: [], bureaus: [] }
+  const masterData = masterDataQuery.data ?? { divisions: [], departments: [], bureaus: [] }
   const adminNotifications = adminNotificationsQuery.data?.data ?? []
   const unreadNotificationCount = adminNotificationsQuery.data?.unread_count ?? 0
   const isLoading = activeView === 'dashboard'
@@ -152,7 +160,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
     adminSessionQuery,
     dashboardQuery,
     ...(canViewApplications ? [applicationsQuery, adminNotificationsQuery] : []),
-    ...(canViewOrganizationOptions ? [organizationQuery] : []),
+    ...(canViewOrganizationOptions ? [vacancyOrganizationQuery, masterDataQuery] : []),
   ]
     .find((query) => query.error)?.error?.message ?? ''
 
@@ -343,7 +351,8 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
       dashboard: canViewApplications,
       applications: canViewApplications,
       accounts: canManageApplicantAccounts || isSuperAdmin,
-      units: isSuperAdmin,
+      masterData: canManageApplicantAccounts || isSuperAdmin,
+      vacancies: isSuperAdmin,
       batches: isSuperAdmin,
       audit: isSuperAdmin,
       theme: isSuperAdmin,
@@ -770,13 +779,17 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
             {!isLoading && <AdminTablePagination onPageChange={setApplicationsPage} page={applicationsPage} total={filteredApplications.length} />}
           </section>
         )}
-        {activeView === 'accounts' && <AccountManager organization={organization} session={session} />}
+        {activeView === 'accounts' && <AccountManager organization={vacancyOrganization} session={session} />}
+        {activeView === 'masterData' && (canManageApplicantAccounts || isSuperAdmin) && (
+          <EmployeeMasterManager onChanged={refresh} />
+        )}
         {activeView === 'audit' && isSuperAdmin && <AdminAuditLog />}
-        {activeView === 'units' && (
-          <UnitWorkManager
-            isLoading={organizationQuery.isPending}
+        {activeView === 'vacancies' && isSuperAdmin && (
+          <VacancyUnitManager
+            isLoading={vacancyOrganizationQuery.isPending || masterDataQuery.isPending}
+            masterData={masterData}
             onRefresh={refresh}
-            organization={organization}
+            vacancyOrganization={vacancyOrganization}
           />
         )}
         {activeView === 'batches' && isSuperAdmin && <BatchManager />}

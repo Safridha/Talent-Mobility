@@ -613,13 +613,17 @@ struct AdminJobFields {
 
 #[derive(Deserialize)]
 struct OrganizationNameRequest {
+    #[serde(default)]
     name: String,
     #[serde(default)]
     description: String,
+    #[serde(default)]
+    master_department_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
 struct DivisionRequest {
+    #[serde(default)]
     name: String,
     #[serde(default)]
     description: String,
@@ -627,6 +631,8 @@ struct DivisionRequest {
     secretariat_name: String,
     #[serde(default)]
     secretariat_description: String,
+    #[serde(default)]
+    master_division_id: Option<i64>,
 }
 
 #[cfg(test)]
@@ -638,9 +644,12 @@ struct JobTypeNameRequest {
 #[derive(Deserialize)]
 struct CreateDepartmentRequest {
     division_id: i64,
+    #[serde(default)]
     name: String,
     #[serde(default)]
     description: String,
+    #[serde(default)]
+    master_department_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -673,6 +682,7 @@ struct DivisionRecord {
     description: String,
     secretariat_name: String,
     secretariat_description: String,
+    master_division_id: Option<i64>,
 }
 
 #[derive(FromRow, Serialize)]
@@ -681,6 +691,7 @@ struct DepartmentRecord {
     division_id: i64,
     name: String,
     description: String,
+    master_department_id: Option<i64>,
 }
 
 #[derive(FromRow, Serialize)]
