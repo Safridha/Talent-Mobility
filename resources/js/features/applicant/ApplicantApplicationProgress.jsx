@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, Check, Circle, Clock3, FileText, X } from 'lucide-react'
+import { Building2, CalendarDays, Check, Circle, Clock3, FileText, MessageSquareText, UserRound, X } from 'lucide-react'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import { applicationStatusOptions, getApplicationStatusDescription } from '../applications/status'
 import ApplicationText from '../applications/ApplicationText'
@@ -43,7 +43,7 @@ export default function ApplicantApplicationProgress({ application, job, related
     description: currentStatus === 'accepted'
       ? 'Lamaran Anda diterima.'
       : currentStatus === 'rejected'
-        ? 'Lamaran belum dapat dilanjutkan untuk posisi ini.'
+        ? 'Terima kasih telah mengikuti proses seleksi. Saat ini, lamaran Anda belum dapat kami lanjutkan.'
         : 'Menunggu keputusan akhir',
   }
   const progressStages = [...stages, decisionStage]
@@ -92,11 +92,14 @@ export default function ApplicantApplicationProgress({ application, job, related
               <p className="application-progress-position-description"><ApplicationText text={application.position_description} /></p>
             )}
             {comments.length > 0 && <section className="application-progress-extra">
-              <h3>Komentar tim seleksi</h3>
+              <h3 className="application-progress-section-title"><MessageSquareText aria-hidden="true" size={15} />Komentar tim seleksi</h3>
               <ol className="application-event-list">
                 {comments.map((entry, index) => (
                   <li key={index}>
-                    <time dateTime={entry.created_at}>{formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })}</time>
+                    <div className="application-progress-event-meta">
+                      <span className="application-progress-actor"><UserRound aria-hidden="true" size={14} />{entry.author_name || 'Tim seleksi'}</span>
+                      <time dateTime={entry.created_at}>{formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })}</time>
+                    </div>
                     <div><ApplicationText text={entry.reason} /></div>
                   </li>
                 ))}
@@ -106,7 +109,11 @@ export default function ApplicantApplicationProgress({ application, job, related
               <h3>Lamaran lain di batch ini</h3>
               <ul className="application-related-list">
                 {relatedApplications.map((entry) => (
-                  <li key={entry.id}><span>{applicationUnitLabel(entry)}</span><span className={`status-pill status-${entry.status}`}>{applicationStatusOptions.find((option) => option.value === entry.status)?.label || entry.status}</span>{entry.chosen_at && <span className="application-choice-chip">Unit pilihan Anda</span>}</li>
+                  <li key={entry.id}>
+                    <span className="application-progress-related-unit"><Building2 aria-hidden="true" size={16} />{applicationUnitLabel(entry)}</span>
+                    <span className={`status-pill status-${entry.status}`}>{applicationStatusOptions.find((option) => option.value === entry.status)?.label || entry.status}</span>
+                    {entry.chosen_at && <span className="application-choice-chip">Unit pilihan Anda</span>}
+                  </li>
                 ))}
               </ul>
             </section>}
@@ -125,6 +132,7 @@ export default function ApplicantApplicationProgress({ application, job, related
                   .find((item) => item.status === historyStatus)
                 const timestamp = historyEntry?.created_at
                 const note = historyEntry?.reason
+                const actor = historyEntry?.author_name || (historyEntry?.status === 'submitted' ? 'Pelamar' : 'Tim seleksi')
                 const noteClass = state === 'rejected' ? ' is-rejected' : (state === 'completed' || (stage.value === 'decision' && currentStatus === 'accepted')) ? ' is-done' : ''
                 return (
                   <li className={`application-progress-step is-${state}`} key={stage.value}>
@@ -134,7 +142,12 @@ export default function ApplicantApplicationProgress({ application, job, related
                     <div>
                       <strong>{stage.label}</strong>
                       <p>{state === 'current' ? `Sedang berlangsung. ${stage.description}` : state === 'skipped' ? 'Tahap ini tidak dilalui.' : stage.description}</p>
-                      {timestamp && <time dateTime={timestamp}>{formatDate(timestamp, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
+                      {(timestamp || historyEntry?.author_name || historyEntry?.status === 'submitted') && (
+                        <div className="application-progress-event-meta">
+                          {actor && <span className="application-progress-actor"><UserRound aria-hidden="true" size={14} />{actor}</span>}
+                          {timestamp && <time dateTime={timestamp}>{formatDate(timestamp, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
+                        </div>
+                      )}
                       {note && <p className={`application-progress-note${noteClass}`}><b>Catatan</b>{' '}<ApplicationText text={note} /></p>}
                       {state === 'upcoming' && <span className="application-progress-upcoming"><Clock3 size={12} /> Menunggu</span>}
                     </div>

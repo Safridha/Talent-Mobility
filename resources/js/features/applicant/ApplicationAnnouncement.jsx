@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowRight, BadgeCheck, Building2, CalendarDays, Check, ClipboardList, Clock3, GitFork, Sparkles } from 'lucide-react'
+import { ArrowRight, BadgeCheck, Building2, CalendarDays, Check, ClipboardList, Clock3, FileX, GitFork, Sparkles } from 'lucide-react'
 import { applicationStatusOptions } from '../applications/status'
 import { formatBatchDate, formatBatchRange } from '../batches/batchFormat'
 
@@ -30,10 +30,11 @@ function AnnouncementHeader({ icon: Icon, label, title, titleId, children }) {
 export function AnnouncementResults({ batch, onChoose, onView }) {
   const acceptedCount = batch.accepted.length
   const allRejected = batch.applications.every((application) => application.status === 'rejected')
-  const Icon = acceptedCount ? BadgeCheck : allRejected ? ClipboardList : Clock3
-  const title = acceptedCount ? 'Selamat, Anda diterima!' : allRejected ? 'Mohon maaf, Anda belum berhasil' : 'Hasil seleksi sedang diproses'
+  const Icon = acceptedCount ? BadgeCheck : allRejected ? FileX : Clock3
+  const title = acceptedCount ? 'Selamat, Anda diterima!' : allRejected ? 'Mohon maaf, lamaran Anda belum dapat kami lanjutkan' : 'Hasil seleksi sedang diproses'
+  const resultClass = acceptedCount ? 'is-accepted' : allRejected ? 'is-rejected' : ''
   return (
-    <section aria-labelledby="announcement-title" className={`application-result-panel ${acceptedCount ? 'is-accepted' : ''}`}>
+    <section aria-labelledby="announcement-title" className={`application-result-panel ${resultClass}`}>
       <AnnouncementHeader icon={Icon} label={`Pengumuman ${batch.name}`} title={title} titleId="announcement-title">
         <p>{batch.chosen ? <>Pilihan Anda sudah dikonfirmasi untuk <strong>{applicationUnitLabel(batch.chosen)}</strong>.</>
           : acceptedCount > 1 ? <>Anda diterima di <strong>{acceptedCount} unit</strong>. Pilih satu unit tempat Anda akan bekerja.</>

@@ -527,6 +527,7 @@ struct ApplicationStatusHistory {
     status: String,
     created_at: String,
     reason: Option<String>,
+    author_name: Option<String>,
 }
 
 #[derive(Serialize)]

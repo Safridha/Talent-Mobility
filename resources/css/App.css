@@ -1766,6 +1766,11 @@ button, a, .admin-tab, .admin-bottom-nav-item { -webkit-tap-highlight-color: tra
   box-shadow: 0 2px 6px #111d3908, 0 20px 50px -26px #12214344;
 }
 .application-result-panel.is-accepted { --result-glow: #78efd4; --result-edge: #17494f; }
+.application-result-panel.is-rejected {
+  --result-glow: #ffa6b5;
+  --result-edge: #831d37;
+  --result-ink: #370e1a;
+}
 .application-result-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1869,6 +1874,15 @@ button, a, .admin-tab, .admin-bottom-nav-item { -webkit-tap-highlight-color: tra
 .application-result-schedules section { padding: 15px; border: 1px solid var(--line); border-radius: 12px; }
 .application-result-schedules svg { margin-block-end: 6px; color: var(--c-1d4ed8); }
 .application-result-schedules p { margin: 5px 0 0; color: var(--c-475569); font-size: .875rem; line-height: 1.55; }
+.application-result-panel.is-rejected .application-result-hero p { color: #ffe8ed; }
+.application-result-panel.is-rejected .application-result-hero .application-result-kicker { color: #ffd2dc; }
+.application-result-panel.is-rejected .application-related-list li { border-color: var(--c-f2cbcf); }
+.application-result-panel.is-rejected .application-result-unit > span,
+.application-result-panel.is-rejected .application-choice-actions .detail-button {
+  color: var(--c-a02f3a);
+  background: var(--c-fcecee);
+}
+.application-result-panel.is-rejected .application-choice-actions .detail-button:hover { background: var(--c-f2cbcf); }
 @container application-result (min-width: 32rem) {
   .application-result-hero { grid-template-columns: minmax(0, 1fr) minmax(110px, 24%); padding-inline-end: calc(var(--result-padding) + 8px); }
   .application-result-hero .application-result-kicker { min-block-size: 0; padding-inline-end: 0; }
@@ -1885,6 +1899,21 @@ button, a, .admin-tab, .admin-bottom-nav-item { -webkit-tap-highlight-color: tra
 .application-related-list .status-pill { white-space: normal; }
 .application-event-list li { display: grid; gap: 4px; }
 .application-event-list time, .application-card-batch { color: var(--c-475569); font-size: 12px; }
+.application-progress-section-title { display: flex; align-items: center; gap: 7px; }
+.application-progress-section-title svg { color: var(--c-1d4ed8); }
+.application-progress-event-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; margin-top: 6px; }
+.application-progress-event-meta time { margin: 0; }
+.application-progress-actor { display: inline-flex; align-items: center; gap: 5px; color: var(--c-334155); font-size: 11px; font-weight: 700; }
+.application-progress-actor svg { color: var(--c-64748b); }
+.application-progress-extra .application-event-list { gap: 9px; }
+.application-progress-extra .application-event-list li { padding: 11px 12px; border-color: var(--c-e2e8f0); background: var(--c-f8fafc); }
+.application-progress-extra .application-event-list li > div:last-child { color: var(--c-334155); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.application-progress-extra .application-related-list { gap: 9px; }
+.application-progress-extra .application-related-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 11px 12px; background: var(--c-f8fafc); }
+.application-progress-related-unit { display: flex; flex: 1 1 150px; align-items: center; gap: 8px; min-width: 0; color: var(--c-25334a); font-size: 12px; font-weight: 700; }
+.application-progress-related-unit svg { flex: none; color: var(--c-3b82f6); }
+.application-progress-extra .application-choice-chip { font-size: 11px; }
+.application-progress-step .application-progress-event-meta { gap: 4px 10px; }
 .application-choice-chip { display: inline-flex; align-items: center; align-self: start; padding: 3px 9px; border-radius: 999px; background: var(--c-ecfdf5); color: var(--c-047857); font-size: 12px; font-weight: 700; }
 .application-choice-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 18px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--c-eff6ff); }
 .application-choice-banner p { margin: 5px 0 0; color: var(--c-475569); }

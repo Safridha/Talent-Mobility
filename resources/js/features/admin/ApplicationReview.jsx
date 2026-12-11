@@ -78,8 +78,9 @@ export function ApplicationReview({
   }
 
   async function handleSave() {
+    if (!statusChanged) return
     setError('')
-    if (statusChanged && status === 'rejected' && !reason.trim()) {
+    if (status === 'rejected' && !reason.trim()) {
       setError('Alasan wajib diisi saat status lamaran menjadi Ditolak.')
       return
     }
@@ -225,7 +226,7 @@ export function ApplicationReview({
               {canChangeStatus ? (
                 <div className="application-review-status">
                   <h3>Perbarui tahap seleksi</h3>
-                  <p className="application-review-help">Status dan komentar disampaikan kepada pelamar. Penolakan wajib disertai alasan.</p>
+                  <p className="application-review-help">Perubahan status akan diberitahukan kepada pelamar. Penolakan wajib disertai alasan.</p>
                   <label className="application-status-select">Status proses
                     <SearchableSelect
                       onChange={setStatus}
@@ -233,16 +234,18 @@ export function ApplicationReview({
                       value={status}
                     />
                   </label>
-                    <label className="application-status-select">{statusChanged ? 'Catatan untuk pelamar' : 'Komentar untuk pelamar'}{statusChanged && status === 'rejected' ? ' (wajib)' : ''}
+                  {statusChanged && (
+                    <label className="application-status-select">Catatan untuk pelamar{status === 'rejected' ? ' (wajib)' : ' (opsional)'}
                       <textarea
                         maxLength={1000}
                         onChange={(event) => setReason(event.target.value)}
                         placeholder="Jelaskan alasan atau informasi untuk pelamar"
-                        required={statusChanged && status === 'rejected'}
+                        required={status === 'rejected'}
                         rows={3}
                         value={reason}
                       />
                     </label>
+                  )}
                 </div>
               ) : (
                 <p className="application-review-readonly">Akun ini memiliki akses lihat saja; perubahan tahap seleksi tidak tersedia.</p>
@@ -254,8 +257,8 @@ export function ApplicationReview({
 
         <footer className="detail-actions application-review-actions">
           <button className="detail-button" onClick={onClose} type="button">Tutup</button>
-          {canChangeStatus && <button className="apply-button" disabled={isSaving || (!statusChanged && !reason.trim())} onClick={handleSave} type="button">
-            <Save size={16} /> {isSaving ? 'Menyimpan...' : statusChanged ? 'Simpan status' : 'Kirim komentar'}
+          {canChangeStatus && <button className="apply-button" disabled={isSaving || !statusChanged} onClick={handleSave} type="button">
+            <Save size={16} /> {isSaving ? 'Menyimpan...' : 'Simpan status'}
           </button>}
         </footer>
       </section>
