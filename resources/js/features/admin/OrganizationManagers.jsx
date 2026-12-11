@@ -390,8 +390,8 @@ export function UnitWorkManager({ organization, isLoading, onRefresh }) {
     <section className="admin-unit-work">
       <header className="admin-unit-work-header">
         <div>
-          <h2>Kelola Unit Kerja</h2>
-          <p>Kelola data organisasi dengan urutan Divisi, Departemen, lalu Biro / Bengkel.</p>
+          <h2>Kelola Lowongan Unit Kerja</h2>
+          <p>Kelola data lowongan unit kerja dengan urutan Divisi, Departemen, lalu Biro / Bengkel.</p>
         </div>
         <ul aria-label="Jumlah unit kerja" className="admin-unit-work-counts">
           {levels.map((item) => (

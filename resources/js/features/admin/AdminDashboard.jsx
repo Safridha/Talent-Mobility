@@ -36,7 +36,7 @@ const ADMIN_VIEW_PRESENTATION = {
   dashboard: { label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutGrid },
   applications: { label: 'Lamaran Masuk', shortLabel: 'Lamaran', icon: FileText },
   accounts: { label: 'Manajemen Akun', shortLabel: 'Akun', icon: Users },
-  units: { label: 'Unit Kerja', shortLabel: 'Unit', icon: Building2 },
+  units: { label: 'Lowongan', shortLabel: 'Lowongan', icon: Building2 },
   batches: { label: 'Batch Periode', shortLabel: 'Batch', icon: CalendarRange },
   audit: { label: 'Riwayat Audit', shortLabel: 'Audit', icon: ShieldCheck },
   theme: { label: 'Tema', shortLabel: 'Tema', icon: Palette },
