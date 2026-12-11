@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { ArrowRight, Building2, CalendarDays, ChevronRight, Download, Eye, FileText, History, Mail, MapPin, MessageSquareText, Paperclip, Save, UserRound, X } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
+import { ArrowRight, Building2, CalendarDays, ChevronRight, Download, Eye, FileText, History, Mail, MapPin, MessageSquareText, Save, UserRound, X } from 'lucide-react'
 import { apiDownload } from '../../api'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import SearchableSelect from '../../components/SearchableSelect'
@@ -16,6 +16,7 @@ const DOCUMENT_TYPE_LABELS = {
 }
 
 const statusName = (status) => applicationStatusOptions.find((option) => option.value === status)?.label || status
+const REVIEW_TABS = [{ id: 'detail', label: 'Detail' }, { id: 'history', label: 'Riwayat' }]
 
 function formatFileSize(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return ''
@@ -24,9 +25,9 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function ReviewSection({ title, summary, initiallyOpen = false, children }) {
+function ReviewSection({ title, summary, children }) {
   return (
-    <details className="application-review-section" open={initiallyOpen}>
+    <details className="application-review-section" open>
       <summary className="application-review-section-toggle">
         <ChevronRight aria-hidden="true" size={17} className="application-review-section-chevron" />
         <span className="application-review-section-title">{title}</span>
@@ -50,12 +51,24 @@ export function ApplicationReview({
   const [error, setError] = useState('')
   const [downloadingDocumentId, setDownloadingDocumentId] = useState(null)
   const [previewFile, setPreviewFile] = useState(null)
+  const [activeTab, setActiveTab] = useState('detail')
+  const tabsId = useId()
   const reasonRef = useRef(null)
   const documents = application.documents ?? []
   const reviewHistory = application.review_history ?? []
   const statusLabel = statusName(application.status)
   const statusChanged = status !== application.status
   const submittedAtLabel = formatApplicationTime(application.created_at)
+  const viewingDetail = activeTab === 'detail'
+
+  function handleTabKeys(event) {
+    const otherTab = viewingDetail ? 'history' : 'detail'
+    const nextTab = { ArrowLeft: otherTab, ArrowRight: otherTab, Home: 'detail', End: 'history' }[event.key]
+    if (!nextTab || event.altKey || event.ctrlKey || event.metaKey) return
+    event.preventDefault()
+    setActiveTab(nextTab)
+    event.currentTarget.querySelector(`[data-review-tab="${nextTab}"]`)?.focus()
+  }
 
   async function downloadDocument(file) {
     setError('')
@@ -113,16 +126,34 @@ export function ApplicationReview({
             <button aria-label="Tutup detail lamaran" className="icon-button" onClick={onClose} type="button"><X size={20} /></button>
           </div>
           <h2 id="application-review-title">{application.applicant_name}</h2>
-          <p>Lamaran untuk <strong>{application.target_label || application.job_title}</strong>{application.applicant_email ? ` · ${application.applicant_email}` : ''}</p>
+          <p>Lamaran untuk <strong>{application.target_label || application.job_title}</strong></p>
           <div className="application-review-summary">
             <span className={`status-pill status-${application.status}`}>{statusLabel}</span>
             {application.chosen_at && <span className="application-choice-chip">Dipilih pelamar</span>}
             <span><CalendarDays aria-hidden="true" size={15} /> {submittedAtLabel}</span>
-            <span><Paperclip aria-hidden="true" size={15} /> {documents.length} dokumen</span>
           </div>
         </header>
 
-        <div className="application-review-content">
+        <div aria-label="Tinjau lamaran" className="application-review-tabs" onKeyDown={handleTabKeys} role="tablist">
+          {REVIEW_TABS.map(({ id, label }) => (
+            <button
+              aria-selected={activeTab === id}
+              className="application-review-tab"
+              data-review-tab={id}
+              id={`${tabsId}-${id}-tab`}
+              key={id}
+              onClick={() => setActiveTab(id)}
+              role="tab"
+              tabIndex={activeTab === id ? 0 : -1}
+              type="button"
+            >
+              {label}
+              {id === 'history' && <span aria-hidden="true" className="application-review-count">{reviewHistory.length + 1}</span>}
+            </button>
+          ))}
+        </div>
+
+        <div aria-labelledby={`${tabsId}-detail-tab`} className="application-review-content" hidden={!viewingDetail} role="tabpanel">
           <ReviewSection title="Informasi pelamar & lamaran">
             <div className="application-review-details-grid">
               <div>
@@ -175,47 +206,6 @@ export function ApplicationReview({
             </div>
           </ReviewSection>
 
-          <ReviewSection initiallyOpen summary={`${reviewHistory.length + 1} aktivitas`} title="Riwayat status & komentar">
-            <ol className="application-review-history">
-              <li className="application-review-history-entry is-submitted">
-                <span aria-hidden="true" className="application-review-history-icon"><FileText size={15} /></span>
-                <div className="application-review-history-body">
-                  <div className="application-review-history-heading">
-                    <strong>Lamaran dikirim</strong>
-                    <time dateTime={application.created_at}>{submittedAtLabel}</time>
-                  </div>
-                  <span className="application-review-history-actor"><UserRound aria-hidden="true" size={14} />Pelamar</span>
-                </div>
-              </li>
-              {reviewHistory.map((event) => {
-                const isComment = event.kind === 'comment'
-                return (
-                  <li className={`application-review-history-entry ${isComment ? 'is-comment' : 'is-status'}`} key={event.id}>
-                    <span aria-hidden="true" className="application-review-history-icon">
-                      {isComment ? <MessageSquareText size={15} /> : <History size={15} />}
-                    </span>
-                    <div className="application-review-history-body">
-                      <div className="application-review-history-heading">
-                        {isComment ? (
-                          <strong>Komentar untuk pelamar</strong>
-                        ) : (
-                          <span className="application-review-status-transition">
-                            <span className={`status-pill status-${event.previous_status}`}>{statusName(event.previous_status)}</span>
-                            <ArrowRight aria-hidden="true" size={14} />
-                            <span className={`status-pill status-${event.new_status}`}>{statusName(event.new_status)}</span>
-                          </span>
-                        )}
-                        <time dateTime={event.created_at}>{formatApplicationTime(event.created_at)}</time>
-                      </div>
-                      <span className="application-review-history-actor"><UserRound aria-hidden="true" size={14} />{event.author_name || 'Tim seleksi'}</span>
-                      {event.reason && <div className="application-review-history-reason"><ApplicationText text={event.reason} /></div>}
-                    </div>
-                  </li>
-                )
-              })}
-            </ol>
-          </ReviewSection>
-
           {Boolean(application.other_applications?.length) && (
             <ReviewSection summary={`${application.other_applications.length} lamaran`} title="Lamaran lain di batch ini">
               <ul className="application-review-batch-list">
@@ -260,7 +250,7 @@ export function ApplicationReview({
             )) : <p className="application-document-empty">Belum ada dokumen pendukung.</p>}
           </ReviewSection>
 
-          <ReviewSection initiallyOpen title="Tahap seleksi">
+          <ReviewSection title="Tahap seleksi">
             {canChangeStatus ? (
               <div className="application-review-status">
                 <p className="application-review-help">Perubahan status akan diberitahukan kepada pelamar. Penolakan wajib disertai alasan.</p>
@@ -291,10 +281,51 @@ export function ApplicationReview({
           </ReviewSection>
         </div>
 
+        <div aria-labelledby={`${tabsId}-history-tab`} className="application-review-content" hidden={viewingDetail} role="tabpanel" tabIndex={viewingDetail ? undefined : 0}>
+          <ol aria-label="Riwayat status dan komentar" className="application-review-history">
+            <li className="application-review-history-entry">
+              <span aria-hidden="true" className="application-review-history-icon"><FileText size={15} /></span>
+              <div className="application-review-history-body">
+                <div className="application-review-history-heading">
+                  <strong>Lamaran dikirim</strong>
+                  <time dateTime={application.created_at}>{submittedAtLabel}</time>
+                </div>
+                <span className="application-review-history-actor"><UserRound aria-hidden="true" size={14} />Pelamar</span>
+              </div>
+            </li>
+            {reviewHistory.map((event) => {
+              const isComment = event.kind === 'comment'
+              return (
+                <li className={`application-review-history-entry ${isComment ? 'is-comment' : 'is-status'}`} key={event.id}>
+                  <span aria-hidden="true" className="application-review-history-icon">
+                    {isComment ? <MessageSquareText size={15} /> : <History size={15} />}
+                  </span>
+                  <div className="application-review-history-body">
+                    <div className="application-review-history-heading">
+                      {isComment ? (
+                        <strong>Komentar untuk pelamar</strong>
+                      ) : (
+                        <span className="application-review-status-transition">
+                          <span className={`status-pill status-${event.previous_status}`}>{statusName(event.previous_status)}</span>
+                          <ArrowRight aria-hidden="true" size={14} />
+                          <span className={`status-pill status-${event.new_status}`}>{statusName(event.new_status)}</span>
+                        </span>
+                      )}
+                      <time dateTime={event.created_at}>{formatApplicationTime(event.created_at)}</time>
+                    </div>
+                    <span className="application-review-history-actor"><UserRound aria-hidden="true" size={14} />{event.author_name || 'Tim seleksi'}</span>
+                    {event.reason && <div className="application-review-history-reason"><ApplicationText text={event.reason} /></div>}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+
         <footer className="detail-actions application-review-actions">
-          {error && <p className="login-error" role="alert">{error}</p>}
+          {viewingDetail && error && <p className="login-error" role="alert">{error}</p>}
           <button className="detail-button" onClick={onClose} type="button">Tutup</button>
-          {canChangeStatus && <button className="apply-button" disabled={isSaving || !statusChanged} onClick={handleSave} type="button">
+          {viewingDetail && canChangeStatus && <button className="apply-button" disabled={isSaving || !statusChanged} onClick={handleSave} type="button">
             <Save size={16} /> {isSaving ? 'Menyimpan...' : 'Simpan status'}
           </button>}
         </footer>

@@ -722,7 +722,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .admin-editor-modal .organization-form { grid-template-columns: minmax(0, 1fr); padding: 18px 0 0; border-bottom: 0; }
 .application-status-select select, .application-status-select textarea { width: 100%; min-height: 40px; padding: 9px 10px; border: 1px solid var(--c-cbd5e1); border-radius: 8px; background: white; color: var(--c-1e293b); font: inherit; font-size: 13px; }
 .admin-form-wide { grid-column: 1 / -1; }
-.application-review-modal { display: flex; width: min(820px, 100%); height: min(92dvh, 860px); max-height: min(92dvh, 860px); flex-direction: column; overflow: hidden; padding: 0; }
+.application-review-modal { --review-inline-padding: 28px; display: flex; width: min(820px, 100%); height: min(92dvh, 860px); max-height: min(92dvh, 860px); flex-direction: column; overflow: hidden; padding: 0; }
 .application-progress-modal { display: flex; width: min(880px, 100%); max-height: min(90dvh, 820px); flex-direction: column; overflow: hidden; padding: 0; }
 .application-progress-header { flex: 0 0 auto; padding: 22px 28px 20px; border-bottom: 1px solid var(--c-e8edf5); background: linear-gradient(135deg, var(--c-ffffff) 0%, var(--c-f8fbff) 100%); }
 .application-progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
@@ -758,14 +758,36 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .application-progress-step.is-skipped strong, .application-progress-step.is-skipped p { color: var(--c-94a3b8); }
 .application-progress-footer { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 28px; border-top: 1px solid var(--c-e8edf5); color: var(--c-64748b); font-size: 12px; }
 .application-progress-footer strong { color: var(--c-334155); }
-.application-review-header { flex: 0 0 auto; padding: 22px 28px 18px; border-bottom: 1px solid var(--c-e8edf5); background: linear-gradient(135deg, var(--c-ffffff) 0%, var(--c-f8fbff) 100%); }
+.application-review-header { flex: 0 0 auto; padding: 22px var(--review-inline-padding) 18px; border-bottom: 1px solid var(--c-e8edf5); background: linear-gradient(135deg, var(--c-ffffff) 0%, var(--c-f8fbff) 100%); }
 .application-review-header .modal-heading { margin-bottom: 14px; }
 .application-review-header h2 { margin: 0 52px 7px 0; color: var(--c-172033); font-size: clamp(22px, 3vw, 29px); letter-spacing: -.5px; line-height: 1.25; overflow-wrap: anywhere; }
-.application-review-header > p { margin: 0; color: var(--c-64748b); font-size: 13px; line-height: 1.5; }
-.application-review-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 15px; color: var(--c-526179); font-size: 12px; }
+.application-review-header > p { margin: 0; color: var(--c-64748b); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.application-review-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; color: var(--c-526179); font-size: 12px; }
 .application-review-summary > span:not(.status-pill) { display: inline-flex; align-items: center; gap: 6px; }
 .application-review-summary svg { color: var(--c-7b8ba4); }
-.application-review-content { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: 12px; overflow: auto; overscroll-behavior: contain; padding: 16px 28px 20px; }
+.application-review-tabs { display: flex; flex: 0 0 auto; gap: 10px; overflow-x: auto; padding-inline: var(--review-inline-padding); border-block-end: 1px solid var(--c-e2e8f0); background: var(--c-ffffff); }
+.application-review-tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 46px;
+  padding-inline: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--c-526179);
+  font-size: 13px;
+  font-weight: 700;
+}
+.application-review-tab:hover { background: var(--c-f8fbff); }
+.application-review-tab:focus-visible { outline-offset: -2px; }
+.application-review-tab[aria-selected="true"] { color: var(--c-1d4ed8); }
+.application-review-tab[aria-selected="true"]::after { position: absolute; inset: auto 0 0; border-block-end: 3px solid currentColor; content: ""; }
+.application-review-content { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: 12px; overflow: auto; overscroll-behavior: contain; padding: 16px var(--review-inline-padding) 20px; background: var(--c-f8fafc); }
+.application-review-content[hidden] { display: none; }
+.application-review-content:focus-visible { outline: 2px solid var(--c-2563eb); outline-offset: -2px; }
 .application-review-content > * { flex: 0 0 auto; }
 .application-review-section { min-width: 0; border: 1px solid var(--c-e2e8f0); border-radius: 13px; background: var(--c-ffffff); }
 .application-review-section-toggle {
@@ -790,14 +812,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-end-end-radius: 0;
   background: var(--c-f8fbff);
 }
-.application-review-section-toggle:hover { background: var(--c-eff6ff); }
+.application-review-section > .application-review-section-toggle:hover { background: var(--c-eff6ff); }
 .application-review-section-toggle:focus-visible { outline: 2px solid var(--c-2563eb); outline-offset: -2px; }
 .application-review-section-title { min-width: 0; flex: 1; }
 .application-review-section-chevron { flex: none; color: var(--c-1d4ed8); }
 .application-review-section[open] > .application-review-section-toggle .application-review-section-chevron { transform: rotate(90deg); }
 .application-review-count { flex: none; margin-inline-start: auto; padding: 4px 8px; border-radius: 999px; background: var(--c-eff6ff); color: var(--c-1d4ed8); font-size: 11px; }
 .application-review-section-content { min-width: 0; padding: clamp(12px, 3vw, 16px); }
-.application-review-history { display: grid; gap: 0; margin: 0; padding: 2px 0 0; list-style: none; }
+.application-review-history { display: grid; margin: 0; padding: clamp(12px, 3vw, 16px); border: 1px solid var(--c-e2e8f0); border-radius: 13px; background: var(--c-ffffff); list-style: none; }
 .application-review-history-entry { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 11px; min-width: 0; padding-bottom: 16px; }
 .application-review-history-entry:last-child { padding-bottom: 0; }
 .application-review-history-entry:not(:last-child)::after { position: absolute; top: 34px; bottom: 0; left: 16px; width: 1px; background: var(--c-e2e8f0); content: ''; }
@@ -806,7 +828,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .application-review-history-body { min-width: 0; padding: 2px 0 0; }
 .application-review-history-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 .application-review-history-heading > strong { color: var(--c-25334a); font-size: 12px; line-height: 1.5; }
-.application-review-history-heading time { color: var(--c-64748b); font-size: 10px; }
+.application-review-history-heading time { color: var(--c-64748b); font-size: 11px; }
 .application-review-status-transition { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .application-review-status-transition > svg { color: var(--c-94a3b8); }
 .application-review-status-transition .status-pill { font-size: 10px; }
@@ -820,7 +842,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .application-review-batch-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .application-review-batch-meta .status-pill, .application-review-batch-meta .application-choice-chip { font-size: 10px; }
 .application-review-details-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 20px; }
-.application-review-details-grid h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 5px; color: var(--c-526179); font-size: 11px; font-weight: 700; }
+.application-review-details-grid h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--c-25334a); font-size: 12px; font-weight: 700; }
 .application-review-details-grid h4 svg { color: var(--c-3b82f6); }
 .application-review-detail-wide { grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--c-edf1f6); }
 .application-review-position-description { margin: 12px 0 0; color: var(--c-475569); font-size: 12px; line-height: 1.6; white-space: pre-line; }
@@ -1085,7 +1107,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .application-review-status .application-status-select + .application-status-select { margin-top: 13px; }
 .application-review-status textarea { min-height: 88px; resize: vertical; }
 .application-review-readonly { margin: 0; color: var(--c-526179); font-size: 13px; }
-.application-review-actions { flex: 0 0 auto; flex-wrap: wrap; margin-top: 0; padding: 13px 28px; border-top: 1px solid var(--c-e2e8f0); background: var(--c-f8fafc); }
+.application-review-actions { flex: 0 0 auto; flex-wrap: wrap; margin-top: 0; padding: 13px var(--review-inline-padding); border-top: 1px solid var(--c-e2e8f0); background: var(--c-f8fafc); }
 .application-review-actions .login-error { flex-basis: 100%; margin: 0; }
 .application-row-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .application-row-actions .admin-small-button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
@@ -1117,18 +1139,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .application-form-footer { min-height: 60px; padding: 8px 12px; }
   .application-form-cancel { padding: 0 12px; font-size: 14px; }
   .application-form-footer .apply-button { min-height: 44px; padding: 0 14px; font-size: 13px; }
-  .application-review-header { padding: 19px 20px 16px; }
-  .application-review-content { gap: 10px; padding: 13px 20px 16px; }
+  .application-review-modal { --review-inline-padding: 20px; }
+  .application-review-header { padding-block: 19px 16px; }
+  .application-review-content { gap: 10px; padding-block: 13px 16px; }
   .application-review-details-grid { grid-template-columns: minmax(0, 1fr); gap: 11px; }
-  .application-review-actions { padding: 11px 20px; }
+  .application-review-actions { padding-block: 11px; }
   .application-document-row { align-items: flex-start; }
 }
 
 @media (max-width: 420px) {
   .application-detail-grid { grid-template-columns: minmax(0, 1fr); }
   .application-detail-grid .application-detail-wide { grid-column: auto; }
-  .application-review-summary { gap: 8px 12px; }
-  .application-review-actions { padding: 10px 14px; }
+  .application-review-modal { --review-inline-padding: 14px; }
+  .application-review-header .modal-heading { margin-bottom: 9px; }
+  .application-review-actions { padding-block: 10px; }
   .application-form-backdrop { align-items: flex-start; padding: 12px; }
   .application-form-modal { border-radius: 16px; }
   .application-form-header { padding: 12px 14px 10px; }
