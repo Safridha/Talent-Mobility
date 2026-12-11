@@ -140,8 +140,8 @@ div = int(sql("INSERT INTO divisions (name) VALUES ('Divisi Uji') RETURNING id")
 dept_a = int(sql(f"INSERT INTO departments (division_id, name, is_vacancy_unit) VALUES ({div}, 'Dept A (buka)', TRUE) RETURNING id"))
 dept_b = int(sql(f"INSERT INTO departments (division_id, name, is_vacancy_unit) VALUES ({div}, 'Dept B (tutup)', TRUE) RETURNING id"))
 dept_c = int(sql(f"INSERT INTO departments (division_id, name, is_vacancy_unit) VALUES ({div}, 'Dept C (punya biro)', TRUE) RETURNING id"))
-bur1 = int(sql(f"INSERT INTO bureaus (department_id, name, unit_type) VALUES ({dept_c}, 'Biro Satu', 'biro') RETURNING id"))
-bur2 = int(sql(f"INSERT INTO bureaus (department_id, name, unit_type) VALUES ({dept_c}, 'Bengkel Dua', 'bengkel') RETURNING id"))
+bur1 = int(sql(f"INSERT INTO bureaus (department_id, name, unit_type, is_vacancy_unit) VALUES ({dept_c}, 'Biro Satu', 'biro', TRUE) RETURNING id"))
+bur2 = int(sql(f"INSERT INTO bureaus (department_id, name, unit_type, is_vacancy_unit) VALUES ({dept_c}, 'Bengkel Dua', 'bengkel', TRUE) RETURNING id"))
 
 emp_div = int(sql("INSERT INTO divisions (name) VALUES ('Divisi Asal Uji') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id"))
 applicants = {}
