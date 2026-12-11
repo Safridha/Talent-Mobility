@@ -180,6 +180,28 @@ async fn seeded_batch_covers_all_units_and_existing_applications(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn seeded_bureau_names_do_not_repeat_their_unit_type(pool: PgPool) {
+    let repeated_prefixes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM bureaus
+         WHERE (unit_type = 'biro' AND name ~* '^Biro[[:space:]]+')
+            OR (unit_type = 'bengkel' AND name ~* '^Bengkel[[:space:]]+')",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("seeded bureau names should be queryable");
+    assert_eq!(repeated_prefixes, 0);
+
+    let normalized_examples: (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM bureaus WHERE unit_type = 'biro' AND name = 'Perencanaan'),
+                EXISTS (SELECT 1 FROM bureaus WHERE unit_type = 'bengkel' AND name = 'CNC')",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("normalized bureau names should be queryable");
+    assert_eq!(normalized_examples, (true, true));
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn batch_limit_must_be_positive_and_dates_must_be_ordered(pool: PgPool) {
     let zero_limit = sqlx::query("UPDATE application_batches SET max_applications = 0")
         .execute(&pool)
