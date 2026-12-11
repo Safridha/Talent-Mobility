@@ -502,6 +502,11 @@ struct UploadedApplicationDocument {
 #[derive(FromRow, Serialize)]
 struct ApplicationSummary {
     id: String,
+    batch_id: Option<i64>,
+    batch_name: Option<String>,
+    announcement_start: Option<String>,
+    announcement_end: Option<String>,
+    chosen_at: Option<String>,
     job_id: Option<String>,
     target_department_id: Option<i64>,
     target_bureau_id: Option<i64>,
@@ -518,6 +523,7 @@ struct ApplicationSummary {
 
 #[derive(Deserialize, Serialize)]
 struct ApplicationStatusHistory {
+    kind: String,
     status: String,
     created_at: String,
     reason: Option<String>,
@@ -526,6 +532,7 @@ struct ApplicationStatusHistory {
 #[derive(Serialize)]
 struct ApplicationsResponse {
     data: Vec<ApplicationSummary>,
+    today: String,
     max_applications: Option<i32>,
     batch_application_count: i64,
 }
@@ -533,6 +540,7 @@ struct ApplicationsResponse {
 #[derive(FromRow, Serialize)]
 struct ApplicantStatusNotification {
     id: i64,
+    kind: String,
     application_id: String,
     job_id: Option<String>,
     job_title: String,
@@ -685,6 +693,7 @@ struct ApplicationStatusRequest {
 #[derive(FromRow, Serialize)]
 struct AdminApplication {
     id: String,
+    chosen_at: Option<String>,
     batch_id: Option<i64>,
     batch_name: Option<String>,
     applicant_name: String,
@@ -729,6 +738,26 @@ struct AdminApplicationDetail {
     #[serde(flatten)]
     application: AdminApplication,
     documents: Vec<ApplicationDocumentSummary>,
+    review_history: Vec<ApplicationReviewEvent>,
+    other_applications: Vec<RelatedApplication>,
+}
+
+#[derive(FromRow, Serialize)]
+struct ApplicationReviewEvent {
+    id: i64,
+    kind: String,
+    previous_status: String,
+    new_status: String,
+    reason: Option<String>,
+    author_name: Option<String>,
+    created_at: String,
+}
+
+#[derive(FromRow, Serialize)]
+struct RelatedApplication {
+    target_label: String,
+    status: String,
+    chosen_at: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -854,6 +883,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tokio::spawn(async move {
             loop {
                 reject_expired_applications(&pool, push_service.clone()).await;
+                remind_overdue_application_choices(&pool, push_service.clone()).await;
                 tokio::time::sleep(std::time::Duration::from_secs(600)).await;
             }
         });
@@ -1025,6 +1055,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .post(create_application)
                 .layer(DefaultBodyLimit::max(MAX_APPLICATION_BODY_BYTES)),
         )
+        .route("/api/applications/{id}/choice", put(choose_application))
         .route("/api/{*path}", any(api_not_found))
         .route("/api/notifications", get(list_applicant_notifications))
         .route(

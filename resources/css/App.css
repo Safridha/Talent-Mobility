@@ -1752,6 +1752,47 @@ button, a, .admin-tab, .admin-bottom-nav-item { -webkit-tap-highlight-color: tra
 .batch-banner.is-excluded .batch-banner-summary { border-color: var(--c-fecaca); background: var(--c-fef2f2); color: var(--c-991b1b); }
 .batch-banner-summary .is-accent { color: var(--batch-accent); font-weight: 700; }
 .batch-banner-sep { opacity: .6; }
+.application-result-panel { width: min(760px, 100%); margin: 20px auto; padding: clamp(18px, 5vw, 38px); border: 1px solid var(--line); border-radius: 18px; background: var(--c-ffffff); }
+.application-result-panel header { display: flex; align-items: flex-start; gap: 14px; }
+.application-result-panel h1 { margin: 2px 0 0; font-size: clamp(22px, 4vw, 34px); line-height: 1.25; }
+.application-result-panel p { color: var(--c-475569); line-height: 1.6; }
+.application-result-panel header p { margin: 0; font-size: 13px; font-weight: 700; }
+.application-result-icon { display: grid; flex: none; inline-size: 46px; block-size: 46px; place-items: center; border-radius: 12px; background: var(--c-eff6ff); color: var(--c-1d4ed8); }
+.application-result-panel.is-accepted .application-result-icon { background: var(--c-ecfdf5); color: var(--c-047857); }
+.application-related-list, .application-event-list { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.application-related-list li, .application-event-list li { min-inline-size: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+.application-related-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
+.application-related-list li > :first-child { flex: 1 1 12rem; }
+.application-related-list .status-pill { white-space: normal; }
+.application-event-list li { display: grid; gap: 4px; }
+.application-event-list time, .application-card-batch { color: var(--c-475569); font-size: 12px; }
+.application-choice-chip { display: inline-flex; align-items: center; align-self: start; padding: 3px 9px; border-radius: 999px; background: var(--c-ecfdf5); color: var(--c-047857); font-size: 12px; font-weight: 700; }
+.application-choice-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 18px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--c-eff6ff); }
+.application-choice-banner p { margin: 5px 0 0; color: var(--c-475569); }
+.application-progress-extra { margin-block-start: 18px; }
+.application-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.application-message-link a, .application-copy-link { color: var(--c-1d4ed8); }
+.application-copy-link { min-inline-size: 24px; min-block-size: 24px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--c-ffffff); font: inherit; cursor: pointer; }
+.application-copy-feedback { font-size: 12px; color: var(--c-475569); }
+.application-copy-feedback:not(:empty) { margin-inline-start: 5px; }
+.application-choice-dialog { position: fixed; inset: 0; width: min(540px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 16px; background: var(--c-ffffff); color: var(--c-172033); }
+.application-choice-dialog::backdrop { background: #0f172a88; }
+.application-choice-form { display: grid; gap: 14px; padding: clamp(16px, 4vw, 26px); }
+.application-choice-form h1 { margin: 5px 0; font-size: clamp(20px, 4vw, 27px); line-height: 1.25; }
+.application-choice-form p { margin: 0; line-height: 1.5; }
+.application-choice-options { display: grid; gap: 8px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.application-choice-options legend { margin-block-end: 8px; font-weight: 700; }
+.application-choice-options label { display: flex; align-items: center; gap: 10px; min-block-size: 48px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
+.application-choice-options input { flex: none; accent-color: var(--c-1d4ed8); }
+.application-choice-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
+.application-choice-actions > button { min-block-size: 44px; }
+@media (max-width: 480px) {
+  .application-choice-actions > button, .application-choice-banner > button { flex: 1 1 auto; }
+  .application-result-panel header { gap: 10px; }
+  .application-result-icon { inline-size: 38px; block-size: 38px; }
+  .application-result-panel .application-related-list li > :first-child { flex-basis: 100%; }
+  .application-copy-link { min-block-size: 36px; }
+}
 @media (max-width: 600px) { .batch-banner { padding: 14px; } .batch-banner-steps li { padding: 0 4px; font-size: 10.5px; } .batch-banner-step-date { font-size: 10px; } .batch-banner-summary { flex-direction: column; gap: 2px; padding: 8px 10px; font-size: 11px; } .batch-banner-sep { display: none; } }
 
 /* ===== Admin: batch periode ===== */

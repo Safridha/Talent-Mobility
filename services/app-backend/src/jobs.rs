@@ -236,7 +236,7 @@ pub(super) async fn admin_dashboard(
     admin.require_permission(APPLICATIONS_VIEW)?;
 
     let batches = sqlx::query_as::<_, DashboardBatchOption>(
-        "SELECT id, name, ((NOW() AT TIME ZONE 'Asia/Jakarta')::date BETWEEN registration_start AND interview_end) AS is_active FROM application_batches ORDER BY registration_start DESC, id DESC",
+        "SELECT id, name, ((NOW() AT TIME ZONE 'Asia/Jakarta')::date BETWEEN registration_start AND COALESCE(announcement_end, interview_end)) AS is_active FROM application_batches ORDER BY registration_start DESC, id DESC",
     )
     .fetch_all(&state.pool)
     .await

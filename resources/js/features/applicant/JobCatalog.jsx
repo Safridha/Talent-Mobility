@@ -16,7 +16,11 @@ import AccountSettingsMenu from '../../components/account/AccountSettingsMenu'
 import { AccountSettingsPage } from '../account/AccountSettings'
 import { useAccountAvatar } from '../account/useAccountAvatar.ts'
 import ApplicantApplicationProgress from './ApplicantApplicationProgress'
+import { AnnouncementResults, ApplicationChoiceDialog, VacanciesClosed } from './ApplicationAnnouncement'
+import { groupApplicationBatches } from './applicationChoices'
+import ApplicationText from '../applications/ApplicationText'
 import BatchBanner from '../batches/BatchBanner'
+import { formatBatchDate } from '../batches/batchFormat'
 import AuthDialog from '../auth/AuthDialog'
 import { applicationStatusOptions, getApplicationStatusDescription } from '../applications/status'
 import { usePathRoute } from '../../usePathRoute'
@@ -71,6 +75,8 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
   const [showExcludedUnits, setShowExcludedUnits] = useState(false)
   const resultsRef = useRef(null)
   const [selectedApplicationId, setSelectedApplicationId] = useState(null)
+  const [choiceBatchId, setChoiceBatchId] = useState(null)
+  const [dismissedReminders, setDismissedReminders] = useState([])
   const [selectedDirectTarget, setSelectedDirectTarget] = useState(null)
   const [authMode, setAuthMode] = useState(null)
   const [applicationFormOpen, setApplicationFormOpen] = useState(false)
@@ -103,6 +109,12 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
     refetchInterval: 60_000,
   })
   const batchData = batchQuery.data
+  const applicationBatches = groupApplicationBatches(currentUserApplications)
+  const choiceToday = applicationsQuery.data?.today || batchData?.today || ''
+  const eligibleChoices = [...applicationBatches.values()].filter((batch) => batch.start && batch.start <= choiceToday && batch.accepted.length && !batch.chosen)
+  const overdueChoice = eligibleChoices.find((batch) => batch.accepted.length > 1 && batch.end < choiceToday && !dismissedReminders.includes(batch.id))
+  const announcedBatch = batchData?.phase === 'announcement' && applicationBatches.get(batchData.batch?.id)
+  const vacanciesClosed = ['closed', 'upcoming'].includes(batchData?.phase)
   // Applying is only possible while a batch is open for registration, and only for the units it activates.
   const isRegistrationOpen = batchData?.phase === 'registration'
   const openBatch = isRegistrationOpen ? batchData.batch : null
@@ -122,6 +134,9 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
     : Math.max(0, maxApplications - batchApplicationCount)
   const isApplyLimitReached = remainingApplications === 0
   const selectedApplication = currentUserApplications.find((application) => application.id === selectedApplicationId)
+  const choiceBatch = session && !accountSection && !selectedApplication && !applicationFormOpen && !authMode
+    ? eligibleChoices.find((batch) => batch.id === choiceBatchId) || overdueChoice
+    : null
   const selectedApplicationJob = selectedApplication ? {
     id: selectedApplication.job_id,
     title: selectedApplication.job_title || selectedApplication.position_title,
@@ -149,6 +164,10 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
           ...current,
           data: [...data, {
             id: application.application_id,
+            batch_id: openBatch?.id,
+            batch_name: openBatch?.name,
+            announcement_start: openBatch?.announcement_start,
+            announcement_end: openBatch?.announcement_end,
             job_id: application.job_id,
             target_department_id: application.target_department_id,
             target_bureau_id: application.target_bureau_id,
@@ -164,6 +183,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
         }
       })
       void queryClient.invalidateQueries({ queryKey: queryKeys.applicantNotifications })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.applicantApplications })
       setApplicationNotice(`Lamaran untuk ${position.title} berhasil dikirim.`)
     },
   })
@@ -360,6 +380,12 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
   async function openApplicantNotification(notification) {
     navigateTab('applications')
     setIsNotificationsOpen(false)
+    if (notification.kind === 'choice_reminder') {
+      const application = currentUserApplications.find((item) => item.id === notification.application_id)
+      setChoiceBatchId(application?.batch_id ?? null)
+    } else {
+      setSelectedApplicationId(notification.application_id)
+    }
     if (notification.read_at) return
     setMarkingNotificationId(notification.id)
     setNotificationActionError('')
@@ -370,6 +396,21 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
     } finally {
       setMarkingNotificationId(null)
     }
+  }
+
+  function closeChoice(batchId) {
+    setChoiceBatchId(null)
+    setDismissedReminders((current) => [...current, batchId])
+  }
+
+  async function confirmChoice(applicationId) {
+    const result = await apiRequest(`/applications/${encodeURIComponent(applicationId)}/choice`, { method: 'PUT' })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.applicantApplications }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.applicantNotifications }),
+    ])
+    closeChoice(choiceBatch.id)
+    setApplicationNotice(result.message)
   }
 
   // The X on a notification: mark just that one as read (it stays in the list, dimmed).
@@ -483,10 +524,10 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                                     <X aria-hidden="true" size={14} />
                                   </button>
                                 )}
-                                <span className="applicant-notification-status">{newStatus}</span>
+                                <span className="applicant-notification-status">{notification.kind === 'choice_reminder' ? 'Pengingat pilih unit' : notification.kind === 'comment' ? 'Komentar baru' : newStatus}</span>
                                 <strong>{notification.job_title}</strong>
-                                <p>Status berubah dari {previousStatus} menjadi {newStatus}.</p>
-                                {notification.reason && <p className="applicant-notification-reason"><b>Catatan:</b> {notification.reason}</p>}
+                                {notification.kind === 'status' && <p>Status berubah dari {previousStatus} menjadi {newStatus}.</p>}
+                                {notification.reason && <p className="applicant-notification-reason"><ApplicationText text={notification.reason} /></p>}
                                 <time dateTime={notification.created_at}>{new Date(notification.created_at).toLocaleString('id-ID')}</time>
                                 <button
                                   className="applicant-notification-open"
@@ -494,7 +535,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                                   onClick={() => void openApplicantNotification(notification)}
                                   type="button"
                                 >
-                                  {markingNotificationId === notification.id ? 'Membuka...' : 'Lihat lamaran'}
+                                  {markingNotificationId === notification.id ? 'Membuka...' : notification.kind === 'choice_reminder' ? 'Pilih unit kerja' : 'Lihat lamaran'}
                                 </button>
                               </li>
                             )
@@ -537,11 +578,15 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
             section={accountSection}
             session={{ role: session.role, user: session.applicant }}
           />
+        ) : activeTab === 'jobs' && announcedBatch ? (
+          <AnnouncementResults batch={announcedBatch} onChoose={() => setChoiceBatchId(announcedBatch.id)} onView={() => navigateTab('applications')} />
+        ) : activeTab === 'jobs' && vacanciesClosed ? (
+          <VacanciesClosed batchData={batchData} onView={session ? () => navigateTab('applications') : null} />
         ) : activeTab === 'jobs' ? (
           <>
             <section className="hero-panel">
               <div className="hero-copy">
-                <span className="hero-badge"><span><Megaphone aria-hidden="true" size={12} /></span> Program Internal Mobility Periode 2026</span>
+                <span className="hero-badge"><span><Megaphone aria-hidden="true" size={12} /></span> Program Internal Mobility</span>
                 <h1>Reskilling, Upskilling, Mobility in Production</h1>
                 <p>Program PAL Indonesia melalui reskilling, upskilling, dan mobilitas talenta lintas fungsi untuk memberdayakan karyawan menjadi kekuatan nyata dalam proses produksi.</p>
               </div>
@@ -671,7 +716,6 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
             </section>
 
             {applicationsError && <p className="login-error" role="alert">{applicationsError}</p>}
-            <SuccessPopup message={applicationNotice} onClose={setApplicationNotice} />
             {isAuthenticated && isRegistrationOpen && !isDivisionExcluded && remainingApplications !== null && (
               <p
                 className={`apply-quota${isApplyLimitReached ? ' apply-quota-empty' : remainingApplications <= 1 ? ' apply-quota-low' : ''}`}
@@ -817,6 +861,13 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
             <button className="back-button application-back-button" onClick={() => navigateTab('jobs')} type="button">
               <ArrowLeft aria-hidden="true" size={16} /> Kembali ke lowongan
             </button>
+            {eligibleChoices.map((batch) => (
+              <section className="application-choice-banner" key={batch.id}>
+                <div><strong>{batch.name} · {batch.accepted.length} lamaran diterima</strong>
+                  <p>{batch.end < choiceToday ? 'Masa pengumuman telah berakhir. Segera konfirmasi pilihan Anda.' : `Masa pengumuman berakhir ${formatBatchDate(batch.end)}.`}</p></div>
+                <button className="apply-button" onClick={() => setChoiceBatchId(batch.id)} type="button">{batch.accepted.length > 1 ? 'Pilih unit kerja' : 'Konfirmasi unit kerja'}</button>
+              </section>
+            ))}
             {(applicationActionError || applicationsQuery.isError) && applicationsError ? (
               <section className="applications-page-state"><h2>Riwayat belum dapat dimuat</h2><p role="alert">{applicationsError}</p></section>
             ) : isApplicationsLoading ? (
@@ -845,6 +896,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                     >
                       <div className="application-card-top">
                         <span className={`status-pill status-${application.status}`}>{status?.label || application.status}</span>
+                        {application.chosen_at && <span className="application-choice-chip">Unit pilihan Anda</span>}
                         <time dateTime={Number.isNaN(submittedAt.getTime()) ? undefined : application.created_at}>{submittedAtLabel}</time>
                       </div>
                       <h2>{job?.title || application.job_title || application.position_title || 'Posisi tidak lagi tersedia'}</h2>
@@ -857,6 +909,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                       ) : !application.job_title && !application.position_title ? (
                         <p className="application-card-unavailable">Detail posisi sudah tidak tersedia.</p>
                       ) : null}
+                      {application.batch_name && <span className="application-card-batch">{application.batch_name} · {applicationBatches.get(application.batch_id)?.applications.length} lamaran</span>}
                       <p className="application-card-summary">{getApplicationStatusDescription(application.status) || 'Status lamaran sedang diperbarui.'}</p>
                       <footer><span>ID lamaran</span><code>{application.id || 'ID belum tersedia'}</code></footer>
                     </button>
@@ -947,9 +1000,12 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
         <ApplicantApplicationProgress
           application={selectedApplication}
           job={selectedApplicationJob}
+          relatedApplications={applicationBatches.get(selectedApplication.batch_id)?.applications.filter((item) => item.id !== selectedApplication.id) ?? []}
           onClose={() => setSelectedApplicationId(null)}
         />
       )}
+      {choiceBatch && <ApplicationChoiceDialog batch={choiceBatch} key={choiceBatch.id} overdue={choiceBatch.end < choiceToday} onClose={() => closeChoice(choiceBatch.id)} onConfirm={confirmChoice} />}
+      <SuccessPopup message={applicationNotice} onClose={setApplicationNotice} />
       {isAuthenticated && <PwaPushPrompt />}
     </main>
   )

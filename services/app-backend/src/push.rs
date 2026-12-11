@@ -297,9 +297,11 @@ pub(super) fn dispatch_applicant_push(
         "rejected" => "Tidak lolos",
         _ => "Diperbarui",
     };
-    let body = format!(
-        "Status lamaran Anda berubah menjadi {status_label}. Buka aplikasi untuk melihat detailnya."
-    );
+    let (title, body, tag) = match new_status.as_str() {
+        "choice_reminder" => ("Segera pilih unit kerja", "Masa pengumuman sudah berakhir. Buka Lamaran Saya untuk mengonfirmasi pilihan unit kerja.".to_owned(), "application-choice"),
+        "comment" => ("Komentar baru pada lamaran", "Buka Lamaran Saya untuk membaca komentar dari tim seleksi.".to_owned(), "application-comment"),
+        _ => ("Pembaruan status lamaran", format!("Status lamaran Anda berubah menjadi {status_label}. Buka aplikasi untuk melihat detailnya."), "application-status"),
+    };
     tokio::spawn(async move {
         let subscriptions = sqlx::query_as::<_, StoredPushSubscription>(
             "SELECT subscriptions.id, subscriptions.endpoint, subscriptions.p256dh, subscriptions.auth FROM web_push_subscriptions AS subscriptions JOIN applicants ON applicants.id = subscriptions.applicant_id WHERE subscriptions.applicant_id = $1 AND applicants.is_active = TRUE",
@@ -314,10 +316,10 @@ pub(super) fn dispatch_applicant_push(
                     &push_service,
                     subscriptions,
                     PushPayload {
-                        title: "Pembaruan status lamaran".to_owned(),
+                        title: title.to_owned(),
                         body,
                         url: "/lamaran".to_owned(),
-                        tag: "application-status",
+                        tag,
                     },
                 )
                 .await;

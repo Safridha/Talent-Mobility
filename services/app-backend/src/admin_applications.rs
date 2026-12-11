@@ -1,7 +1,10 @@
 use super::*;
 
 const APPLICATION_TARGET_JOINS: &str = "LEFT JOIN job_postings AS target_job ON target_job.id = applications.job_id LEFT JOIN departments AS target_department ON target_department.id = applications.target_department_id LEFT JOIN divisions AS target_division ON target_division.id = target_department.division_id LEFT JOIN bureaus AS target_bureau ON target_bureau.id = applications.target_bureau_id LEFT JOIN application_batches ON application_batches.id = applications.batch_id";
-const APPLICATION_TARGET_FIELDS: &str = "applications.job_id, COALESCE(target_job.title, target_bureau.name, target_department.name) AS job_title, CASE WHEN target_job.id IS NOT NULL THEN CONCAT('job:', target_job.id) ELSE CONCAT('direct:', applications.target_department_id, ':', COALESCE(applications.target_bureau_id::text, '')) END AS target_key, COALESCE(target_job.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN target_department.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, CASE WHEN target_job.id IS NOT NULL THEN CONCAT_WS(' / ', target_job.division, target_job.department, NULLIF(target_job.unit, '')) ELSE CONCAT_WS(' / ', target_division.name, target_department.name, CASE WHEN target_bureau.id IS NOT NULL THEN CONCAT(CASE target_bureau.unit_type WHEN 'bengkel' THEN 'Bengkel' ELSE 'Biro' END, ' - ', target_bureau.name) END) END AS target_label, applications.position_description";
+const APPLICATION_TARGET_LABEL: &str = "CASE WHEN target_job.id IS NOT NULL THEN CONCAT_WS(' / ', target_job.division, target_job.department, NULLIF(target_job.unit, '')) ELSE CONCAT_WS(' / ', target_division.name, target_department.name, CASE WHEN target_bureau.id IS NOT NULL THEN CONCAT(CASE target_bureau.unit_type WHEN 'bengkel' THEN 'Bengkel' ELSE 'Biro' END, ' - ', target_bureau.name) END) END";
+fn application_target_fields() -> String {
+    format!("applications.job_id, COALESCE(target_job.title, target_bureau.name, target_department.name) AS job_title, CASE WHEN target_job.id IS NOT NULL THEN CONCAT('job:', target_job.id) ELSE CONCAT('direct:', applications.target_department_id, ':', COALESCE(applications.target_bureau_id::text, '')) END AS target_key, COALESCE(target_job.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN target_department.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, {APPLICATION_TARGET_LABEL} AS target_label, applications.position_description")
+}
 
 pub(super) async fn admin_list_notifications(
     State(state): State<AppState>,
@@ -11,7 +14,7 @@ pub(super) async fn admin_list_notifications(
     admin.require_permission(APPLICATIONS_VIEW)?;
     let scope_filter = "($2 IN ('super_admin', 'admin') OR ($2 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $3) OR ($2 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $4))";
     let data = sqlx::query_as::<_, AdminApplicationNotification>(&format!(
-        "SELECT notifications.id, applications.public_id AS application_id, applications.job_id, COALESCE(target_job.title, target_bureau.name, target_department.name) AS job_title, CASE WHEN target_job.id IS NOT NULL THEN CONCAT_WS(' / ', target_job.division, target_job.department, NULLIF(target_job.unit, '')) ELSE CONCAT_WS(' / ', target_division.name, target_department.name, CASE WHEN target_bureau.id IS NOT NULL THEN CONCAT(CASE target_bureau.unit_type WHEN 'bengkel' THEN 'Bengkel' ELSE 'Biro' END, ' - ', target_bureau.name) END) END AS target_label, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(target_job.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN target_department.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, notifications.created_at::text AS created_at, notifications.read_at::text AS read_at FROM admin_application_notifications AS notifications JOIN applications ON applications.id = notifications.application_id JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE notifications.admin_id = $1 AND {scope_filter} ORDER BY notifications.created_at DESC, notifications.id DESC LIMIT 50"
+        "SELECT notifications.id, applications.public_id AS application_id, applications.job_id, COALESCE(target_job.title, target_bureau.name, target_department.name) AS job_title, {APPLICATION_TARGET_LABEL} AS target_label, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(target_job.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN target_department.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, notifications.created_at::text AS created_at, notifications.read_at::text AS read_at FROM admin_application_notifications AS notifications JOIN applications ON applications.id = notifications.application_id JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE notifications.admin_id = $1 AND {scope_filter} ORDER BY notifications.created_at DESC, notifications.id DESC LIMIT 50"
     ))
     .bind(admin.id)
     .bind(&admin.admin_role)
@@ -128,8 +131,9 @@ pub(super) async fn admin_list_applications(
     let admin = authorized_admin_context(&state.pool, &headers).await?;
     admin.require_permission(APPLICATIONS_VIEW)?;
     let scope_filter = "($1 IN ('super_admin', 'admin') OR ($1 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $2) OR ($1 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $3))";
+    let target_fields = application_target_fields();
     let mut data = sqlx::query_as::<_, AdminApplication>(
-        &format!("SELECT applications.public_id AS id, applications.batch_id, application_batches.name AS batch_name, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(applicants.email, '') AS applicant_email, applicants.nik AS applicant_nik, {APPLICATION_TARGET_FIELDS}, applications.employee_number, applications.origin_division, applications.origin_unit, applications.education_level, applications.study_field, applications.current_position, applications.current_unit, applications.motivation, applications.status, (SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = applications.applicant_id) AS documents_count, applications.created_at::text AS created_at FROM applications JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE {scope_filter} ORDER BY applications.created_at DESC"),
+        &format!("SELECT applications.public_id AS id, applications.chosen_at::text AS chosen_at, applications.batch_id, application_batches.name AS batch_name, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(applicants.email, '') AS applicant_email, applicants.nik AS applicant_nik, {target_fields}, applications.employee_number, applications.origin_division, applications.origin_unit, applications.education_level, applications.study_field, applications.current_position, applications.current_unit, applications.motivation, applications.status, (SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = applications.applicant_id) AS documents_count, applications.created_at::text AS created_at FROM applications JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE {scope_filter} ORDER BY applications.created_at DESC"),
     )
     .bind(&admin.admin_role)
     .bind(admin.division_id)
@@ -164,8 +168,9 @@ pub(super) async fn admin_get_application(
     .await
     .map_err(internal_error)?
     .ok_or(ApiError::NotFound("Lamaran tidak ditemukan."))?;
+    let target_fields = application_target_fields();
     let application = sqlx::query_as::<_, AdminApplication>(
-        &format!("SELECT applications.public_id AS id, applications.batch_id, application_batches.name AS batch_name, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(applicants.email, '') AS applicant_email, applicants.nik AS applicant_nik, {APPLICATION_TARGET_FIELDS}, applications.employee_number, applications.origin_division, applications.origin_unit, applications.education_level, applications.study_field, applications.current_position, applications.current_unit, applications.motivation, applications.status, (SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = applications.applicant_id) AS documents_count, applications.created_at::text AS created_at FROM applications JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE applications.id = $1"),
+        &format!("SELECT applications.public_id AS id, applications.chosen_at::text AS chosen_at, applications.batch_id, application_batches.name AS batch_name, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(applicants.email, '') AS applicant_email, applicants.nik AS applicant_nik, {target_fields}, applications.employee_number, applications.origin_division, applications.origin_unit, applications.education_level, applications.study_field, applications.current_position, applications.current_unit, applications.motivation, applications.status, (SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = applications.applicant_id) AS documents_count, applications.created_at::text AS created_at FROM applications JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE applications.id = $1"),
     )
     .bind(internal_id)
     .fetch_optional(&state.pool)
@@ -184,9 +189,34 @@ pub(super) async fn admin_get_application(
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
+    let review_history = sqlx::query_as::<_, ApplicationReviewEvent>(
+        "SELECT id, kind, previous_status, new_status, reason, author_name, created_at::text AS created_at
+         FROM application_status_notifications
+         WHERE application_id = $1 AND kind IN ('status', 'comment') ORDER BY created_at, id",
+    )
+    .bind(internal_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal_error)?;
+    // Only return the decision summary for other targets, even if the admin cannot open them.
+    let other_applications = sqlx::query_as::<_, RelatedApplication>(&format!(
+        "SELECT {APPLICATION_TARGET_LABEL} AS target_label, applications.status, applications.chosen_at::text AS chosen_at
+         FROM applications {APPLICATION_TARGET_JOINS}
+         WHERE applications.applicant_id = $1 AND applications.id <> $2
+           AND applications.batch_id IS NOT DISTINCT FROM $3
+         ORDER BY applications.created_at, applications.id"
+    ))
+    .bind(applicant_id)
+    .bind(internal_id)
+    .bind(application.batch_id)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(internal_error)?;
     Ok(Json(AdminApplicationDetail {
         application,
         documents,
+        review_history,
+        other_applications,
     }))
 }
 
@@ -351,52 +381,68 @@ pub(super) async fn admin_set_application_status(
         return Err(ApiError::NotFound("Lamaran tidak ditemukan."));
     };
     let status_changed = previous_status != status;
-    if status_changed {
-        // Optimistic concurrency: the admin decided looking at `expected_status`; if someone else moved
-        // the application on in the meantime, ask them to review the new state first.
-        if let Some(expected) = request.expected_status.as_deref() {
-            if expected.trim().to_ascii_lowercase() != previous_status {
-                return Err(ApiError::Conflict(
-                    "Status lamaran sudah diubah admin lain. Muat ulang lalu periksa kembali.",
-                ));
-            }
-        }
-        if !is_valid_application_status_transition(&previous_status, &status) {
-            return Err(ApiError::Conflict(
-                "Perubahan status tidak sesuai tahapan lamaran.",
-            ));
-        }
-        let reason = validate_application_status_reason(&status, request.reason.as_deref(), true)
+    if request
+        .expected_status
+        .as_deref()
+        .is_some_and(|expected| !expected.trim().eq_ignore_ascii_case(&previous_status))
+    {
+        return Err(ApiError::Conflict(
+            "Status lamaran sudah diubah admin lain. Muat ulang lalu periksa kembali.",
+        ));
+    }
+    if !is_valid_application_status_transition(&previous_status, &status) {
+        return Err(ApiError::Conflict(
+            "Perubahan status tidak sesuai tahapan lamaran.",
+        ));
+    }
+    let reason =
+        validate_application_status_reason(&status, request.reason.as_deref(), status_changed)
             .map_err(ApiError::BadRequest)?;
+    if status_changed {
         sqlx::query("UPDATE applications SET status = $2 WHERE id = $1")
             .bind(application_id)
             .bind(&status)
             .execute(&mut *transaction)
             .await
             .map_err(internal_error)?;
-        sqlx::query(
-            "INSERT INTO application_status_notifications (application_id, applicant_id, previous_status, new_status, reason) VALUES ($1, $2, $3, $4, $5)",
+    }
+    let saved_event = status_changed || reason.is_some();
+    let kind = if status_changed { "status" } else { "comment" };
+    let event = if saved_event {
+        Some(sqlx::query_as::<_, ApplicationReviewEvent>(
+            "INSERT INTO application_status_notifications
+                (application_id, applicant_id, previous_status, new_status, reason, author_name, kind)
+             SELECT $1, $2, $3, $4, $5, name, $7 FROM admins WHERE id = $6
+             RETURNING id, kind, previous_status, new_status, reason, author_name, created_at::text AS created_at",
         )
         .bind(application_id)
         .bind(applicant_id)
         .bind(previous_status)
         .bind(&status)
         .bind(reason)
-        .execute(&mut *transaction)
+        .bind(admin.id)
+        .bind(kind)
+        .fetch_one(&mut *transaction)
         .await
-        .map_err(internal_error)?;
-    }
+        .map_err(internal_error)?)
+    } else {
+        None
+    };
     transaction.commit().await.map_err(internal_error)?;
-    if status_changed {
+    if saved_event {
         dispatch_applicant_push(
             state.pool.clone(),
             state.push_service.clone(),
             applicant_id,
-            status,
+            if status_changed {
+                status.clone()
+            } else {
+                kind.to_owned()
+            },
         );
     }
     Ok(Json(
-        json!({ "message": "Status lamaran berhasil diperbarui." }),
+        json!({ "message": if status_changed { "Status lamaran berhasil diperbarui." } else { "Komentar berhasil disimpan." }, "status": status, "event": event }),
     ))
 }
 

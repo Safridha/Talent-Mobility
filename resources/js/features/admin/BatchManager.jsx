@@ -17,6 +17,8 @@ const EMPTY_FORM = {
   registration_end: '',
   interview_start: '',
   interview_end: '',
+  announcement_start: '',
+  announcement_end: '',
   all_units: true,
   max_applications: '',
   department_ids: [],
@@ -25,6 +27,8 @@ const EMPTY_FORM = {
 }
 
 // Returns a message when the dates are invalid or collide with another batch, otherwise ''.
+const batchEnd = (batch) => batch.announcement_end || batch.interview_end
+
 function validateForm(form, batches, editingId) {
   if (!form.name.trim()) return 'Nama batch wajib diisi.'
   const { registration_start: rs, registration_end: re, interview_start: is, interview_end: ie } = form
@@ -32,14 +36,16 @@ function validateForm(form, batches, editingId) {
   if (rs > re) return 'Tanggal akhir pendaftaran tidak boleh sebelum tanggal mulai.'
   if (is <= re) return 'Seleksi dan wawancara harus dimulai setelah pendaftaran ditutup.'
   if (is > ie) return 'Tanggal akhir wawancara tidak boleh sebelum tanggal mulai.'
+  if (!form.announcement_start || !form.announcement_end) return 'Lengkapi tanggal masa pengumuman.'
+  if (form.announcement_start <= ie || form.announcement_end < form.announcement_start) return 'Pengumuman harus dimulai setelah wawancara dan berakhir pada atau setelah tanggal mulainya.'
   if (form.max_applications !== '') {
     const limit = Number(form.max_applications)
     if (!Number.isInteger(limit) || limit < 1 || limit > 10000) return 'Batas lamaran harus bilangan bulat antara 1 dan 10000, atau dikosongkan jika tidak dibatasi.'
   }
   if (!form.all_units && !form.department_ids.length && !form.bureau_ids.length) return 'Pilih minimal satu unit kerja atau aktifkan semua unit kerja.'
-  const clash = batches.find((batch) => batch.id !== editingId && batch.registration_start <= ie && batch.interview_end >= rs)
+  const clash = batches.find((batch) => batch.id !== editingId && batch.registration_start <= form.announcement_end && batchEnd(batch) >= rs)
   if (clash) {
-    return `Tanggal bentrok dengan ${clash.name} (${formatBatchRange(clash.registration_start, clash.interview_end)}). Pilih rentang yang tidak tumpang tindih.`
+    return `Tanggal bentrok dengan ${clash.name} (${formatBatchRange(clash.registration_start, batchEnd(clash))}). Pilih rentang yang tidak tumpang tindih.`
   }
   return ''
 }
@@ -80,12 +86,12 @@ function ScheduleTimeline({ form }) {
 // Days other batches already occupy (registration start .. interview end) can never be picked, and a
 // batch cannot stretch across the next one. Returns the blocked ranges plus per-field min / max.
 function dateRules(form, otherBatches) {
-  const blocked = otherBatches.map((batch) => ({ start: batch.registration_start, end: batch.interview_end, name: batch.name }))
+  const blocked = otherBatches.map((batch) => ({ start: batch.registration_start, end: batchEnd(batch), name: batch.name }))
   const { registration_start: rs, registration_end: re, interview_start: is, interview_end: ie } = form
   const valid = (value) => isValidDate(value)
   const nextStart = valid(rs) ? otherBatches.map((batch) => batch.registration_start).filter((start) => start > rs).sort()[0] : undefined
   const ceiling = nextStart ? addBatchDays(nextStart, -1) : ''
-  const previousEnd = valid(ie) ? otherBatches.map((batch) => batch.interview_end).filter((end) => end < ie).sort().pop() : undefined
+  const previousEnd = valid(ie) ? otherBatches.map(batchEnd).filter((end) => end < ie).sort().pop() : undefined
   const floor = previousEnd ? addBatchDays(previousEnd, 1) : ''
   const earliest = (...values) => values.filter(Boolean).sort()[0] || ''
   const latest = (...values) => values.filter(Boolean).sort().pop() || ''
@@ -95,6 +101,8 @@ function dateRules(form, otherBatches) {
     registration_end: { min: latest(valid(rs) ? rs : '', floor), max: earliest(valid(is) ? addBatchDays(is, -1) : '', ceiling) },
     interview_start: { min: latest(valid(re) ? addBatchDays(re, 1) : '', valid(rs) ? addBatchDays(rs, 1) : '', floor), max: earliest(valid(ie) ? ie : '', ceiling) },
     interview_end: { min: latest(valid(is) ? is : '', valid(re) ? addBatchDays(re, 1) : '', valid(rs) ? addBatchDays(rs, 1) : '', floor), max: ceiling },
+    announcement_start: { min: valid(ie) ? addBatchDays(ie, 1) : floor, max: ceiling },
+    announcement_end: { min: form.announcement_start || (valid(ie) ? addBatchDays(ie, 1) : floor), max: ceiling },
   }
 }
 
@@ -303,7 +311,7 @@ export default function BatchManager() {
     setUnitQuery('')
   }
   function openEdit(batch) {
-    if (batchPhase(batch, today) === 'finished') return
+    if (batch.interview_end < today) return
     setEditingId(batch.id)
     setError('')
     setForm({
@@ -312,6 +320,8 @@ export default function BatchManager() {
       registration_end: batch.registration_end,
       interview_start: batch.interview_start,
       interview_end: batch.interview_end,
+      announcement_start: batch.announcement_start || addBatchDays(batch.interview_end, 7),
+      announcement_end: batch.announcement_end || addBatchDays(batch.interview_end, 13),
       all_units: batch.all_units,
       max_applications: batch.max_applications === null ? '' : String(batch.max_applications),
       department_ids: batch.department_ids,
@@ -326,7 +336,17 @@ export default function BatchManager() {
     setError('')
   }
   function setField(field, value) {
-    setForm((current) => ({ ...current, [field]: value }))
+    setForm((current) => {
+      const next = { ...current, [field]: value }
+      if (field === 'interview_end' && isValidDate(value) && (!current.announcement_start || (
+        current.interview_end && current.announcement_start === addBatchDays(current.interview_end, 7)
+        && current.announcement_end === addBatchDays(current.interview_end, 13)
+      ))) {
+        next.announcement_start = addBatchDays(value, 7)
+        next.announcement_end = addBatchDays(value, 13)
+      }
+      return next
+    })
   }
   function setUnits(patch) {
     setForm((current) => ({ ...current, ...patch }))
@@ -373,12 +393,12 @@ export default function BatchManager() {
       <header className="admin-table-heading">
         <div>
           <h2>Batch periode</h2>
-          <p>Atur jadwal pendaftaran, seleksi dan wawancara, serta unit kerja yang dibuka untuk setiap batch. Tanggal antar batch tidak boleh bentrok.</p>
+          <p>Atur jadwal pendaftaran, seleksi dan wawancara, masa pengumuman, serta unit kerja yang dibuka untuk setiap batch. Tanggal antar batch tidak boleh bentrok.</p>
         </div>
         <button className="apply-button admin-batch-add" onClick={openCreate} type="button"><Plus aria-hidden="true" size={16} /> Tambah batch</button>
       </header>
       {batchesQuery.isPending ? (
-        <AdminTableSkeleton columns={7} label="Memuat batch periode" rows={4} />
+        <AdminTableSkeleton columns={8} label="Memuat batch periode" rows={4} />
       ) : batchesQuery.isError ? (
         <p className="admin-alert error" role="alert">{batchesQuery.error.message}</p>
       ) : !batches.length ? (
@@ -389,11 +409,12 @@ export default function BatchManager() {
             <div className="admin-table-scroll">
               <table className="admin-table batch-table">
                 <thead>
-                  <tr><th>BATCH</th><th>PENDAFTARAN</th><th>SELEKSI &amp; WAWANCARA</th><th>UNIT KERJA AKTIF</th><th>BATAS LAMARAN</th><th>LAMARAN</th><th className="admin-actions-head">AKSI</th></tr>
+                  <tr><th>BATCH</th><th>PENDAFTARAN</th><th>SELEKSI &amp; WAWANCARA</th><th>PENGUMUMAN</th><th>UNIT KERJA AKTIF</th><th>BATAS LAMARAN</th><th>LAMARAN</th><th className="admin-actions-head">AKSI</th></tr>
                 </thead>
                 <tbody>
                   {pageBatches.map((batch) => {
                     const phase = batchPhase(batch, today)
+                    const isLocked = batch.interview_end < today
                     return (
                       <tr className={`is-${phase}`} key={batch.id}>
                         <td>
@@ -401,6 +422,7 @@ export default function BatchManager() {
                         </td>
                         <td>{formatBatchRange(batch.registration_start, batch.registration_end)}</td>
                         <td>{formatBatchRange(batch.interview_start, batch.interview_end)}</td>
+                        <td>{batch.announcement_start ? formatBatchRange(batch.announcement_start, batch.announcement_end) : "?"}</td>
                         <td>
                           {describeUnits(batch)}
                           {Boolean(batch.excluded_division_ids?.length) && (
@@ -413,11 +435,11 @@ export default function BatchManager() {
                           <button
                             aria-label={`Ubah ${batch.name}`}
                             className="admin-small-button admin-icon-button"
-                            disabled={phase === 'finished'}
+                            disabled={isLocked}
                             onClick={() => openEdit(batch)}
-                            title={phase === 'finished' ? 'Batch yang sudah selesai tidak dapat diubah' : `Ubah ${batch.name}`}
+                            title={isLocked ? 'Jadwal terkunci setelah wawancara berakhir' : `Ubah ${batch.name}`}
                             type="button"
-                          >{phase === 'finished' ? <Lock aria-hidden="true" size={15} /> : <Pencil aria-hidden="true" size={15} />}</button>
+                          >{isLocked ? <Lock aria-hidden="true" size={15} /> : <Pencil aria-hidden="true" size={15} />}</button>
                           <button
                             aria-label={`Hapus ${batch.name}`}
                             className="admin-small-button admin-icon-button danger"
@@ -457,6 +479,10 @@ export default function BatchManager() {
                     <div className="batch-field-row">
                       <div className="batch-field"><span>Seleksi &amp; wawancara mulai</span><DateField ariaLabel="Seleksi dan wawancara mulai" blocked={rules.blocked} max={rules.interview_start.max} min={rules.interview_start.min} onChange={(day) => setField('interview_start', day)} value={form.interview_start} /></div>
                       <div className="batch-field"><span>Seleksi &amp; wawancara berakhir</span><DateField ariaLabel="Seleksi dan wawancara berakhir" blocked={rules.blocked} max={rules.interview_end.max} min={rules.interview_end.min} onChange={(day) => setField('interview_end', day)} value={form.interview_end} /></div>
+                    </div>
+                    <div className="batch-field-row">
+                      <div className="batch-field"><span>Pengumuman mulai</span><DateField ariaLabel="Pengumuman mulai" blocked={rules.blocked} max={rules.announcement_start.max} min={rules.announcement_start.min} onChange={(day) => setField('announcement_start', day)} value={form.announcement_start} /></div>
+                      <div className="batch-field"><span>Pengumuman berakhir</span><DateField ariaLabel="Pengumuman berakhir" blocked={rules.blocked} max={rules.announcement_end.max} min={rules.announcement_end.min} onChange={(day) => setField('announcement_end', day)} value={form.announcement_end} /></div>
                     </div>
                     <ScheduleTimeline form={form} />
                   </section>

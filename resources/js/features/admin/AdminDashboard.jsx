@@ -292,13 +292,19 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
   }
 
   async function saveApplicationStatus(status, reason) {
+    const { id } = selectedApplication
     setIsSavingStatus(true)
     try {
-      await apiRequest(`/admin/applications/${selectedApplication.id}/status`, {
+      const result = await apiRequest(`/admin/applications/${id}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status, reason, expected_status: selectedApplication.status }),
       })
-      setNotice('Status lamaran berhasil diperbarui.')
+      setSelectedApplication((current) => current?.id === id ? {
+        ...current,
+        status: result.status,
+        review_history: result.event ? [...(current.review_history ?? []), result.event] : current.review_history,
+      } : current)
+      setNotice(result.message)
       setError('')
       refresh()
     } finally {
@@ -542,6 +548,9 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
                               <span>
                                 Wawancara: <strong>{formatBatchRange(activeBatch.interview_start, activeBatch.interview_end)}</strong>
                               </span>
+                            )}
+                            {activeBatch.announcement_start && (
+                              <span>Pengumuman <strong>{formatBatchRange(activeBatch.announcement_start, activeBatch.announcement_end)}</strong></span>
                             )}
                             {daysLeft !== null && (
                               <>

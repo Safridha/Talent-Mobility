@@ -1,14 +1,14 @@
 import { CalendarClock, CalendarDays, Hourglass, Lock } from 'lucide-react'
 import { daysBetween, formatBatchDate, formatBatchRange } from './batchFormat'
 
-const STEPS = ['Pendaftaran', 'Seleksi dan wawancara', 'Selesai']
+const STEPS = ['Pendaftaran', 'Seleksi dan wawancara', 'Pengumuman']
 
 function stepDates(batch) {
   if (!batch) return ['', '', '']
   return [
     formatBatchRange(batch.registration_start, batch.registration_end),
     formatBatchRange(batch.interview_start, batch.interview_end),
-    formatBatchDate(batch.interview_end),
+    batch.announcement_start ? formatBatchRange(batch.announcement_start, batch.announcement_end) : '',
   ]
 }
 
@@ -71,6 +71,19 @@ function describe(data, isDivisionExcluded) {
       ],
     }
   }
+  if (phase === 'waiting_announcement' || phase === 'announcement') {
+    const published = phase === 'announcement'
+    return {
+      tone: 'selection',
+      icon: CalendarClock,
+      step: published ? 2 : 1,
+      badge: published ? 'Masa pengumuman' : 'Menunggu pengumuman',
+      title: `Pengumuman ${batch.name}`,
+      summary: [
+        { text: published ? `Konfirmasi pilihan unit di Lamaran Saya hingga ${formatBatchDate(batch.announcement_end)}.` : `Pengumuman dimulai ${formatBatchDate(batch.announcement_start)}.`, accent: true },
+      ],
+    }
+  }
   if (previous) {
     return {
       tone: 'idle',
@@ -115,7 +128,7 @@ export default function BatchBanner({ data, isDivisionExcluded = false }) {
         {STEPS.map((label, index) => (
           <li className={index < view.step ? 'is-done' : index === view.step ? 'is-current' : ''} key={label}>
             <span aria-hidden="true" className="batch-banner-dot" />
-            <span className="batch-banner-step-label">{label}</span>
+            <span className="batch-banner-step-label">{index === 2 && !dates[2] ? 'Selesai' : label}</span>
             {dates[index] ? <span className="batch-banner-step-date">{dates[index]}</span> : null}
           </li>
         ))}

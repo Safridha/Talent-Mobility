@@ -10,6 +10,12 @@ Menu Lowongan mengubah `is_vacancy_unit` dan `description` pada unit yang dipili
 
 Lamaran menyimpan **salinan teks** data asal pelamar (`applications.origin_division`, `origin_unit`) supaya riwayat lamaran tidak berubah ketika master data diubah.
 
+## Pengumuman dan pilihan unit
+
+Batch dapat menetapkan masa pengumuman setelah periode wawancara. Tanggal dihitung dalam kalender Asia/Jakarta. Pelamar dapat mengonfirmasi satu unit yang menerimanya per batch sejak pengumuman dimulai, termasuk setelah batas waktu pengumuman. Status seleksi tiap lamaran tetap dicatat. Pilihan akhir tersimpan pada `applications.chosen_at` dan dibatasi oleh indeks unik per pelamar dan batch.
+
+Riwayat perubahan status dan komentar disimpan pada `application_status_notifications`. Pembersihan kotak notifikasi mengisi `dismissed_at` sehingga riwayat tetap tersedia untuk pelamar dan admin. Setelah masa pengumuman berakhir, pekerja latar belakang membuat satu pengingat per pelamar dan batch jika ada lebih dari satu penerimaan dan belum ada pilihan. Pengingat dalam aplikasi tersedia segera setelah dicatat, dan Web Push dikirim ke perangkat yang berlangganan.
+
 ## Diagram relasi
 
 ```mermaid

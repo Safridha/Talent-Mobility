@@ -1,7 +1,7 @@
 use super::*;
 
-const JAKARTA_TODAY: &str = "(NOW() AT TIME ZONE 'Asia/Jakarta')::date";
-const BATCH_SELECT: &str = "SELECT b.id, b.name, b.registration_start::text AS registration_start, b.registration_end::text AS registration_end, b.interview_start::text AS interview_start, b.interview_end::text AS interview_end, b.all_units, b.max_applications, ARRAY(SELECT d.department_id FROM application_batch_departments d WHERE d.batch_id = b.id ORDER BY d.department_id) AS department_ids, ARRAY(SELECT bu.bureau_id FROM application_batch_bureaus bu WHERE bu.batch_id = b.id ORDER BY bu.bureau_id) AS bureau_ids, ARRAY(SELECT e.division_id FROM application_batch_excluded_divisions e WHERE e.batch_id = b.id ORDER BY e.division_id) AS excluded_division_ids, (SELECT COUNT(*) FROM applications a WHERE a.batch_id = b.id) AS application_count FROM application_batches b";
+pub(super) const JAKARTA_TODAY: &str = "(NOW() AT TIME ZONE 'Asia/Jakarta')::date";
+const BATCH_SELECT: &str = "SELECT b.id, b.name, b.registration_start::text AS registration_start, b.registration_end::text AS registration_end, b.interview_start::text AS interview_start, b.interview_end::text AS interview_end, b.announcement_start::text AS announcement_start, b.announcement_end::text AS announcement_end, b.all_units, b.max_applications, ARRAY(SELECT d.department_id FROM application_batch_departments d WHERE d.batch_id = b.id ORDER BY d.department_id) AS department_ids, ARRAY(SELECT bu.bureau_id FROM application_batch_bureaus bu WHERE bu.batch_id = b.id ORDER BY bu.bureau_id) AS bureau_ids, ARRAY(SELECT e.division_id FROM application_batch_excluded_divisions e WHERE e.batch_id = b.id ORDER BY e.division_id) AS excluded_division_ids, (SELECT COUNT(*) FROM applications a WHERE a.batch_id = b.id) AS application_count FROM application_batches b";
 const OVERLAP_MESSAGE: &str =
     "Tanggal batch bentrok dengan batch lain. Pilih rentang tanggal yang tidak tumpang tindih.";
 const DIVISION_EXCLUDED_MESSAGE: &str =
@@ -15,12 +15,22 @@ pub(super) struct BatchRecord {
     registration_end: String,
     interview_start: String,
     interview_end: String,
+    announcement_start: Option<String>,
+    announcement_end: Option<String>,
     all_units: bool,
     max_applications: Option<i32>,
     department_ids: Vec<i64>,
     bureau_ids: Vec<i64>,
     excluded_division_ids: Vec<i64>,
     application_count: i64,
+}
+
+impl BatchRecord {
+    fn end_date(&self) -> &str {
+        self.announcement_end
+            .as_deref()
+            .unwrap_or(&self.interview_end)
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -31,6 +41,8 @@ struct PublicBatch {
     registration_end: String,
     interview_start: String,
     interview_end: String,
+    announcement_start: Option<String>,
+    announcement_end: Option<String>,
     all_units: bool,
     max_applications: Option<i32>,
     department_ids: Vec<i64>,
@@ -47,6 +59,8 @@ impl From<&BatchRecord> for PublicBatch {
             registration_end: batch.registration_end.clone(),
             interview_start: batch.interview_start.clone(),
             interview_end: batch.interview_end.clone(),
+            announcement_start: batch.announcement_start.clone(),
+            announcement_end: batch.announcement_end.clone(),
             all_units: batch.all_units,
             max_applications: batch.max_applications,
             department_ids: batch.department_ids.clone(),
@@ -63,6 +77,8 @@ pub(super) struct BatchRequest {
     registration_end: String,
     interview_start: String,
     interview_end: String,
+    announcement_start: Option<String>,
+    announcement_end: Option<String>,
     all_units: bool,
     #[serde(default)]
     max_applications: Option<i32>,
@@ -80,6 +96,8 @@ struct ValidBatch {
     registration_end: String,
     interview_start: String,
     interview_end: String,
+    announcement_start: Option<String>,
+    announcement_end: Option<String>,
     all_units: bool,
     max_applications: Option<i32>,
     department_ids: Vec<i64>,
@@ -156,6 +174,21 @@ fn validate_batch(request: BatchRequest) -> Result<ValidBatch, ApiError> {
             "Tanggal akhir wawancara tidak boleh sebelum tanggal mulai.",
         ));
     }
+    let announcement_start = request
+        .announcement_start
+        .as_deref()
+        .map(parse_date)
+        .transpose()?;
+    let announcement_end = request
+        .announcement_end
+        .as_deref()
+        .map(parse_date)
+        .transpose()?;
+    validate_announcement_dates(
+        &interview_end,
+        announcement_start.as_deref(),
+        announcement_end.as_deref(),
+    )?;
     let max_applications = request
         .max_applications
         .map(validate_application_limit)
@@ -186,12 +219,26 @@ fn validate_batch(request: BatchRequest) -> Result<ValidBatch, ApiError> {
         registration_end,
         interview_start,
         interview_end,
+        announcement_start,
+        announcement_end,
         all_units: request.all_units,
         max_applications,
         department_ids,
         bureau_ids,
         excluded_division_ids,
     })
+}
+
+fn validate_announcement_dates(
+    interview_end: &str,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> Result<(), ApiError> {
+    match (start, end) {
+        (None, None) => Ok(()),
+        (Some(start), Some(end)) if interview_end < start && start <= end => Ok(()),
+        _ => Err(ApiError::BadRequest("Pengumuman harus dimulai setelah wawancara berakhir dan tanggal akhir tidak boleh mendahului tanggal mulai.")),
+    }
 }
 
 async fn ensure_no_overlap(
@@ -204,11 +251,11 @@ async fn ensure_no_overlap(
         .await
         .map_err(internal_error)?;
     let overlaps: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM application_batches WHERE ($1::BIGINT IS NULL OR id <> $1) AND registration_start <= $3::date AND interview_end >= $2::date)",
+        "SELECT EXISTS(SELECT 1 FROM application_batches WHERE ($1::BIGINT IS NULL OR id <> $1) AND registration_start <= $3::date AND COALESCE(announcement_end, interview_end) >= $2::date)",
     )
     .bind(excluding_id)
     .bind(&batch.registration_start)
-    .bind(&batch.interview_end)
+    .bind(batch.announcement_end.as_ref().unwrap_or(&batch.interview_end))
     .fetch_one(&mut **transaction)
     .await
     .map_err(internal_error)?;
@@ -336,7 +383,7 @@ async fn fetch_batches(pool: &PgPool) -> Result<Vec<BatchRecord>, ApiError> {
     .map_err(internal_error)
 }
 
-async fn jakarta_today(pool: &PgPool) -> Result<String, ApiError> {
+pub(super) async fn jakarta_today(pool: &PgPool) -> Result<String, ApiError> {
     sqlx::query_scalar::<_, String>(&format!("SELECT {JAKARTA_TODAY}::text"))
         .fetch_one(pool)
         .await
@@ -364,6 +411,9 @@ fn batch_fingerprint(batch: &ValidBatch) -> String {
         "department_ids": batch.department_ids,
         "bureau_ids": batch.bureau_ids,
     });
+    if batch.announcement_start.is_some() {
+        definition["announcement"] = json!([batch.announcement_start, batch.announcement_end]);
+    }
     if let Some(ids) = batch
         .excluded_division_ids
         .as_ref()
@@ -399,7 +449,7 @@ pub(super) async fn admin_create_batch(
     ensure_departments_exist(&mut transaction, &batch.department_ids).await?;
     ensure_bureaus_exist(&mut transaction, &batch.bureau_ids).await?;
     let result = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO application_batches (name, registration_start, registration_end, interview_start, interview_end, all_units, max_applications, created_by, updated_by) VALUES ($1, $2::date, $3::date, $4::date, $5::date, $6, $7, $8, $8) RETURNING id",
+        "INSERT INTO application_batches (name, registration_start, registration_end, interview_start, interview_end, all_units, max_applications, created_by, updated_by, announcement_start, announcement_end) VALUES ($1, $2::date, $3::date, $4::date, $5::date, $6, $7, $8, $8, $9::date, $10::date) RETURNING id",
     )
     .bind(&batch.name)
     .bind(&batch.registration_start)
@@ -409,6 +459,8 @@ pub(super) async fn admin_create_batch(
     .bind(batch.all_units)
     .bind(batch.max_applications)
     .bind(admin.id)
+    .bind(&batch.announcement_start)
+    .bind(&batch.announcement_end)
     .fetch_one(&mut *transaction)
     .await;
     let batch_id = match result {
@@ -432,6 +484,7 @@ pub(super) async fn admin_create_batch(
             "name": batch.name,
             "registration": [batch.registration_start, batch.registration_end],
             "interview": [batch.interview_start, batch.interview_end],
+            "announcement": [batch.announcement_start, batch.announcement_end],
             "all_units": batch.all_units,
             "max_applications": batch.max_applications,
             "department_ids": batch.department_ids,
@@ -478,14 +531,28 @@ pub(super) async fn admin_update_batch(
     Json(request): Json<BatchRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let admin = authorized_super_admin(&state.pool, &headers).await?;
-    let batch = validate_batch(request)?;
+    let mut batch = validate_batch(request)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
     ensure_batch_editable(&mut transaction, batch_id).await?;
+    if batch.announcement_start.is_none() {
+        (batch.announcement_start, batch.announcement_end) = sqlx::query_as(
+            "SELECT announcement_start::text, announcement_end::text FROM application_batches WHERE id = $1",
+        )
+        .bind(batch_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+        validate_announcement_dates(
+            &batch.interview_end,
+            batch.announcement_start.as_deref(),
+            batch.announcement_end.as_deref(),
+        )?;
+    }
     ensure_no_overlap(&mut transaction, &batch, Some(batch_id)).await?;
     ensure_departments_exist(&mut transaction, &batch.department_ids).await?;
     ensure_bureaus_exist(&mut transaction, &batch.bureau_ids).await?;
     let result = sqlx::query(
-        "UPDATE application_batches SET name = $2, registration_start = $3::date, registration_end = $4::date, interview_start = $5::date, interview_end = $6::date, all_units = $7, max_applications = $8, updated_by = $9, updated_at = NOW() WHERE id = $1",
+        "UPDATE application_batches SET name = $2, registration_start = $3::date, registration_end = $4::date, interview_start = $5::date, interview_end = $6::date, all_units = $7, max_applications = $8, updated_by = $9, announcement_start = $10::date, announcement_end = $11::date, updated_at = NOW() WHERE id = $1",
     )
     .bind(batch_id)
     .bind(&batch.name)
@@ -496,6 +563,8 @@ pub(super) async fn admin_update_batch(
     .bind(batch.all_units)
     .bind(batch.max_applications)
     .bind(admin.id)
+    .bind(&batch.announcement_start)
+    .bind(&batch.announcement_end)
     .execute(&mut *transaction)
     .await;
     match result {
@@ -523,6 +592,7 @@ pub(super) async fn admin_update_batch(
             "name": batch.name,
             "registration": [batch.registration_start, batch.registration_end],
             "interview": [batch.interview_start, batch.interview_end],
+            "announcement": [batch.announcement_start, batch.announcement_end],
             "all_units": batch.all_units,
             "max_applications": batch.max_applications,
             "department_ids": batch.department_ids,
@@ -608,7 +678,7 @@ pub(super) async fn admin_delete_batch(
 
 /// Phase of the recruitment cycle on a given day:
 /// `registration` (a batch accepts applications), `selection` (registration closed, selection and
-/// interviews still running), `upcoming` (idle, a later batch is scheduled) or `closed` (idle).
+/// interviews still running), `waiting_announcement`, `announcement`, `upcoming` or `closed`.
 fn resolve_phase<'a>(
     today: &str,
     batches: &'a [BatchRecord],
@@ -628,10 +698,28 @@ fn resolve_phase<'a>(
     }) {
         return ("selection", Some(batch), None, None);
     }
+    if let Some(batch) = batches.iter().find(|batch| {
+        batch.interview_end.as_str() < today
+            && batch
+                .announcement_end
+                .as_deref()
+                .is_some_and(|end| today <= end)
+    }) {
+        let phase = if batch
+            .announcement_start
+            .as_deref()
+            .is_some_and(|start| today < start)
+        {
+            "waiting_announcement"
+        } else {
+            "announcement"
+        };
+        return (phase, Some(batch), None, None);
+    }
     let previous = batches
         .iter()
-        .filter(|batch| batch.interview_end.as_str() < today)
-        .max_by(|a, b| a.interview_end.cmp(&b.interview_end));
+        .filter(|batch| batch.end_date() < today)
+        .max_by_key(|batch| batch.end_date());
     let next = batches
         .iter()
         .filter(|batch| batch.registration_start.as_str() > today)
@@ -723,7 +811,7 @@ pub(super) async fn reject_expired_applications(
     push_service: Option<Arc<PushService>>,
 ) {
     let result = sqlx::query_scalar::<_, i64>(&format!(
-        "WITH expired AS (SELECT applications.id, applications.applicant_id, applications.status AS previous_status, application_batches.name AS batch_name FROM applications JOIN application_batches ON application_batches.id = applications.batch_id WHERE applications.status IN ('submitted', 'screening', 'interview') AND application_batches.interview_end < {JAKARTA_TODAY} FOR UPDATE OF applications), updated AS (UPDATE applications SET status = 'rejected' FROM expired WHERE applications.id = expired.id RETURNING applications.id) INSERT INTO application_status_notifications (application_id, applicant_id, previous_status, new_status, reason) SELECT expired.id, expired.applicant_id, expired.previous_status, 'rejected', 'Periode seleksi dan wawancara ' || expired.batch_name || ' telah berakhir tanpa tindak lanjut.' FROM expired JOIN updated ON updated.id = expired.id RETURNING applicant_id"
+        "WITH expired AS (SELECT applications.id, applications.applicant_id, applications.status AS previous_status, application_batches.name AS batch_name FROM applications JOIN application_batches ON application_batches.id = applications.batch_id WHERE applications.status IN ('submitted', 'screening', 'interview') AND application_batches.interview_end < {JAKARTA_TODAY} FOR UPDATE OF applications), updated AS (UPDATE applications SET status = 'rejected' FROM expired WHERE applications.id = expired.id RETURNING applications.id) INSERT INTO application_status_notifications (application_id, applicant_id, previous_status, new_status, author_name, reason) SELECT expired.id, expired.applicant_id, expired.previous_status, 'rejected', 'Sistem', 'Periode seleksi dan wawancara ' || expired.batch_name || ' telah berakhir tanpa tindak lanjut.' FROM expired JOIN updated ON updated.id = expired.id RETURNING applicant_id"
     ))
     .fetch_all(pool)
     .await;
@@ -754,6 +842,34 @@ pub(super) async fn reject_expired_applications(
 mod tests {
     use super::*;
 
+    #[test]
+    fn announcement_is_active_from_its_first_through_its_last_day() {
+        let mut batch = record(
+            "Batch Uji",
+            "2026-11-10",
+            "2026-12-11",
+            "2026-12-12",
+            "2026-12-31",
+        );
+        batch.announcement_start = Some("2027-01-07".to_owned());
+        batch.announcement_end = Some("2027-01-13".to_owned());
+        let batches = [batch];
+        for (today, expected) in [
+            ("2026-12-31", "selection"),
+            ("2027-01-06", "waiting_announcement"),
+            ("2027-01-07", "announcement"),
+            ("2027-01-13", "announcement"),
+            ("2027-01-14", "closed"),
+        ] {
+            assert_eq!(resolve_phase(today, &batches).0, expected);
+        }
+        assert!(
+            validate_announcement_dates("2026-12-31", Some("2026-12-31"), Some("2027-01-13"))
+                .is_err()
+        );
+        assert!(validate_announcement_dates("2026-12-31", Some("2027-01-07"), None).is_err());
+    }
+
     fn record(name: &str, rs: &str, re: &str, is: &str, ie: &str) -> BatchRecord {
         BatchRecord {
             id: 1,
@@ -762,6 +878,8 @@ mod tests {
             registration_end: re.to_owned(),
             interview_start: is.to_owned(),
             interview_end: ie.to_owned(),
+            announcement_start: None,
+            announcement_end: None,
             all_units: true,
             max_applications: None,
             department_ids: Vec::new(),
@@ -778,6 +896,8 @@ mod tests {
             registration_end: re.to_owned(),
             interview_start: is.to_owned(),
             interview_end: ie.to_owned(),
+            announcement_start: None,
+            announcement_end: None,
             all_units: true,
             max_applications: None,
             department_ids: Vec::new(),

@@ -1,6 +1,8 @@
 import { Building2, CalendarDays, Check, Circle, Clock3, FileText, X } from 'lucide-react'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import { applicationStatusOptions, getApplicationStatusDescription } from '../applications/status'
+import ApplicationText from '../applications/ApplicationText'
+import { applicationUnitLabel } from './applicationChoices'
 
 const stages = [
   { value: 'submitted', label: 'Lamaran masuk', description: 'Lamaran berhasil dikirim.' },
@@ -28,10 +30,12 @@ function stageState(stage, index, currentStatus, visitedStatuses) {
   return currentIndex > index ? 'skipped' : 'upcoming'
 }
 
-export default function ApplicantApplicationProgress({ application, job, onClose }) {
+export default function ApplicantApplicationProgress({ application, job, relatedApplications = [], onClose }) {
   const currentStatus = application.status
   const currentStatusLabel = applicationStatusOptions.find((item) => item.value === currentStatus)?.label || currentStatus
-  const history = Array.isArray(application.status_history) ? application.status_history : []
+  const events = Array.isArray(application.status_history) ? application.status_history : []
+  const history = events.filter((entry) => entry.kind !== 'comment')
+  const comments = events.filter((entry) => entry.kind === 'comment')
   const visitedStatuses = new Set(['submitted', ...history.map((item) => item.status)])
   const decisionStage = {
     value: 'decision',
@@ -64,6 +68,7 @@ export default function ApplicantApplicationProgress({ application, job, onClose
           <div className="application-progress-current">
             <span>Status saat ini</span>
             <strong className={`status-pill status-${currentStatus}`}>{currentStatusLabel}</strong>
+            {application.chosen_at && <span className="application-choice-chip">Unit pilihan Anda</span>}
           </div>
           <p>{getApplicationStatusDescription(currentStatus) || 'Status lamaran sedang diperbarui.'}</p>
         </header>
@@ -84,8 +89,27 @@ export default function ApplicantApplicationProgress({ application, job, onClose
               <div><dt>ID lamaran</dt><dd>{application.id}</dd></div>
             </dl>
             {!application.job_id && application.position_description && (
-              <p className="application-progress-position-description">{application.position_description}</p>
+              <p className="application-progress-position-description"><ApplicationText text={application.position_description} /></p>
             )}
+            {comments.length > 0 && <section className="application-progress-extra">
+              <h3>Komentar tim seleksi</h3>
+              <ol className="application-event-list">
+                {comments.map((entry, index) => (
+                  <li key={index}>
+                    <time dateTime={entry.created_at}>{formatDate(entry.created_at, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })}</time>
+                    <div><ApplicationText text={entry.reason} /></div>
+                  </li>
+                ))}
+              </ol>
+            </section>}
+            {relatedApplications.length > 0 && <section className="application-progress-extra">
+              <h3>Lamaran lain di batch ini</h3>
+              <ul className="application-related-list">
+                {relatedApplications.map((entry) => (
+                  <li key={entry.id}><span>{applicationUnitLabel(entry)}</span><span className={`status-pill status-${entry.status}`}>{applicationStatusOptions.find((option) => option.value === entry.status)?.label || entry.status}</span>{entry.chosen_at && <span className="application-choice-chip">Unit pilihan Anda</span>}</li>
+                ))}
+              </ul>
+            </section>}
           </section>
 
           <aside aria-label="Tahapan seleksi" className="application-progress-sidebar">
@@ -111,7 +135,7 @@ export default function ApplicantApplicationProgress({ application, job, onClose
                       <strong>{stage.label}</strong>
                       <p>{state === 'current' ? `Sedang berlangsung. ${stage.description}` : state === 'skipped' ? 'Tahap ini tidak dilalui.' : stage.description}</p>
                       {timestamp && <time dateTime={timestamp}>{formatDate(timestamp, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>}
-                      {note && <p className={`application-progress-note${noteClass}`}><b>Catatan:</b> {note}</p>}
+                      {note && <p className={`application-progress-note${noteClass}`}><b>Catatan</b>{' '}<ApplicationText text={note} /></p>}
                       {state === 'upcoming' && <span className="application-progress-upcoming"><Clock3 size={12} /> Menunggu</span>}
                     </div>
                   </li>

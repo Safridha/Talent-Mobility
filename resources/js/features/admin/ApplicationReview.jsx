@@ -5,6 +5,7 @@ import ModalBackdrop from '../../components/ModalBackdrop'
 import SearchableSelect from '../../components/SearchableSelect'
 import { PdfPreviewModal } from './PdfPreviewModal'
 import { applicationStatusOptions, getAvailableApplicationStatuses } from '../applications/status'
+import ApplicationText from '../applications/ApplicationText'
 
 const DOCUMENT_TYPE_LABELS = {
   cv: 'CV',
@@ -12,6 +13,8 @@ const DOCUMENT_TYPE_LABELS = {
   certificate: 'Sertifikat pendukung',
   supporting_document: 'Berkas pendukung',
 }
+
+const statusName = (status) => applicationStatusOptions.find((option) => option.value === status)?.label || status
 
 function formatFileSize(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return ''
@@ -34,7 +37,8 @@ export function ApplicationReview({
   const [downloadingDocumentId, setDownloadingDocumentId] = useState(null)
   const [previewFile, setPreviewFile] = useState(null)
   const documents = application.documents ?? []
-  const statusLabel = applicationStatusOptions.find((option) => option.value === application.status)?.label || application.status
+  const statusLabel = statusName(application.status)
+  const statusChanged = status !== application.status
   const submittedAt = new Date(application.created_at)
   const submittedAtLabel = Number.isNaN(submittedAt.getTime())
     ? application.created_at
@@ -75,13 +79,13 @@ export function ApplicationReview({
 
   async function handleSave() {
     setError('')
-    if (status === 'rejected' && !reason.trim()) {
+    if (statusChanged && status === 'rejected' && !reason.trim()) {
       setError('Alasan wajib diisi saat status lamaran menjadi Ditolak.')
       return
     }
     try {
       await onSave(status, reason.trim())
-      onClose()
+      setReason('')
     } catch (saveError) {
       setError(saveError.message)
     }
@@ -99,6 +103,7 @@ export function ApplicationReview({
           <p>Lamaran untuk <strong>{application.target_label || application.job_title}</strong>{application.applicant_email ? ` · ${application.applicant_email}` : ''}</p>
           <div className="application-review-summary">
             <span className={`status-pill status-${application.status}`}>{statusLabel}</span>
+            {application.chosen_at && <span className="application-choice-chip">Dipilih pelamar</span>}
             <span><CalendarDays aria-hidden="true" size={15} /> {submittedAtLabel}</span>
             <span><Paperclip aria-hidden="true" size={15} /> {documents.length} dokumen</span>
           </div>
@@ -158,6 +163,31 @@ export function ApplicationReview({
             </div>
           </section>
 
+          <section className="application-review-section">
+            <h3>Riwayat status dan komentar</h3>
+            <ol className="application-event-list">
+              <li><strong>Lamaran dikirim</strong><time dateTime={application.created_at}>{submittedAtLabel}</time></li>
+              {(application.review_history ?? []).map((event) => (
+                <li key={event.id}>
+                  <strong>{event.kind === 'comment' ? 'Komentar untuk pelamar' : `${statusName(event.previous_status)} → ${statusName(event.new_status)}`}</strong>
+                  <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })}{event.author_name ? ` · ${event.author_name}` : ''}</time>
+                  {event.reason && <div><ApplicationText text={event.reason} /></div>}
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          {Boolean(application.other_applications?.length) && (
+            <section className="application-review-section">
+              <h3>Lamaran lain di batch ini ({application.other_applications.length})</h3>
+              <ul className="application-related-list">
+                {application.other_applications.map((entry, index) => (
+                  <li key={index}><span>{entry.target_label}</span><span className={`status-pill status-${entry.status}`}>{statusName(entry.status)}</span>{entry.chosen_at && <span className="application-choice-chip">Dipilih pelamar</span>}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section className="application-review-section application-review-followup">
             <div className="application-review-followup-grid">
               <div className="application-review-documents">
@@ -195,7 +225,7 @@ export function ApplicationReview({
               {canChangeStatus ? (
                 <div className="application-review-status">
                   <h3>Perbarui tahap seleksi</h3>
-                  <p className="application-review-help">Perubahan status akan diberitahukan kepada pelamar. Penolakan wajib disertai alasan.</p>
+                  <p className="application-review-help">Status dan komentar disampaikan kepada pelamar. Penolakan wajib disertai alasan.</p>
                   <label className="application-status-select">Status proses
                     <SearchableSelect
                       onChange={setStatus}
@@ -203,18 +233,16 @@ export function ApplicationReview({
                       value={status}
                     />
                   </label>
-                  {status !== application.status && (
-                    <label className="application-status-select">Catatan untuk pelamar{status === 'rejected' ? ' (wajib)' : ' (opsional)'}
+                    <label className="application-status-select">{statusChanged ? 'Catatan untuk pelamar' : 'Komentar untuk pelamar'}{statusChanged && status === 'rejected' ? ' (wajib)' : ''}
                       <textarea
                         maxLength={1000}
                         onChange={(event) => setReason(event.target.value)}
                         placeholder="Jelaskan alasan atau informasi untuk pelamar"
-                        required={status === 'rejected'}
+                        required={statusChanged && status === 'rejected'}
                         rows={3}
                         value={reason}
                       />
                     </label>
-                  )}
                 </div>
               ) : (
                 <p className="application-review-readonly">Akun ini memiliki akses lihat saja; perubahan tahap seleksi tidak tersedia.</p>
@@ -226,8 +254,8 @@ export function ApplicationReview({
 
         <footer className="detail-actions application-review-actions">
           <button className="detail-button" onClick={onClose} type="button">Tutup</button>
-          {canChangeStatus && <button className="apply-button" disabled={isSaving || status === application.status} onClick={handleSave} type="button">
-            <Save size={16} /> {isSaving ? 'Menyimpan...' : 'Simpan status'}
+          {canChangeStatus && <button className="apply-button" disabled={isSaving || (!statusChanged && !reason.trim())} onClick={handleSave} type="button">
+            <Save size={16} /> {isSaving ? 'Menyimpan...' : statusChanged ? 'Simpan status' : 'Kirim komentar'}
           </button>}
         </footer>
       </section>

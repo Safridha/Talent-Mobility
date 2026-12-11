@@ -27,6 +27,8 @@ export function batchPhase(batch, today) {
   if (today < batch.registration_start) return 'upcoming'
   if (today <= batch.registration_end) return 'registration'
   if (today <= batch.interview_end) return 'selection'
+  if (batch.announcement_start && today < batch.announcement_start) return 'waiting_announcement'
+  if (batch.announcement_end && today <= batch.announcement_end) return 'announcement'
   return 'finished'
 }
 
@@ -34,6 +36,8 @@ export const batchPhaseLabels = {
   upcoming: 'Terjadwal',
   registration: 'Pendaftaran dibuka',
   selection: 'Seleksi dan wawancara',
+  waiting_announcement: 'Menunggu pengumuman',
+  announcement: 'Masa pengumuman',
   finished: 'Selesai',
 }
 
