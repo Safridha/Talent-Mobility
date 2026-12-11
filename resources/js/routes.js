@@ -2,8 +2,8 @@
 export const ADMIN_VIEW_ROUTES = {
   dashboard: 'dashboard',
   applications: 'lamaran',
-  accounts: 'manajemen-akun',
   masterData: 'master-data',
+  accounts: 'manajemen-akun',
   vacancies: 'lowongan',
   batches: 'batch-periode',
   audit: 'audit-log',

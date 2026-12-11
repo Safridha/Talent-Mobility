@@ -833,7 +833,23 @@ pub(super) async fn admin_list_admin_accounts(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     authorized_super_admin(&state.pool, &headers).await?;
     let data = sqlx::query_as::<_, ManagedAdminAccount>(
-        "SELECT to_char(admins.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_login_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_login_at, to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_seen_at, admins.id, admins.name, COALESCE(admins.email, '') AS email, admins.employee_number, admins.created_at::text AS created_at, admins.is_active, admins.must_change_password, admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id, CASE admins.admin_role WHEN 'super_admin' THEN 'Super Admin' WHEN 'admin' THEN 'Admin Operasional' WHEN 'division_head' THEN divisions.name WHEN 'department_head' THEN admin_departments.name END AS scope_label, COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key) FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions FROM admins LEFT JOIN divisions ON divisions.id = admins.division_id LEFT JOIN departments AS admin_departments ON admin_departments.id = admins.department_id ORDER BY admins.created_at DESC, admins.id DESC",
+        "SELECT to_char(admins.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_login_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_login_at,
+                to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(admins.last_seen_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_seen_at,
+                admins.id, admins.name, COALESCE(admins.email, '') AS email, admins.employee_number,
+                admins.created_at::text AS created_at, admins.is_active, admins.must_change_password,
+                admins.admin_role, admins.division_id, admins.department_id, admins.bureau_id,
+                CASE admins.admin_role
+                    WHEN 'super_admin' THEN 'Super Admin'
+                    WHEN 'admin' THEN 'Admin Operasional'
+                    WHEN 'division_head' THEN admin_divisions.name
+                    WHEN 'department_head' THEN CONCAT_WS(' / ', admin_divisions.name, admin_departments.name)
+                END AS scope_label,
+                COALESCE((SELECT array_agg(admin_permissions.permission_key ORDER BY admin_permissions.permission_key)
+                          FROM admin_permissions WHERE admin_permissions.admin_id = admins.id), ARRAY[]::TEXT[]) AS permissions
+         FROM admins
+         LEFT JOIN departments AS admin_departments ON admin_departments.id = admins.department_id
+         LEFT JOIN divisions AS admin_divisions ON admin_divisions.id = COALESCE(admins.division_id, admin_departments.division_id)
+         ORDER BY admins.created_at DESC, admins.id DESC",
     )
     .fetch_all(&state.pool)
     .await

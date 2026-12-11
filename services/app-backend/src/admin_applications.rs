@@ -419,6 +419,191 @@ pub(super) fn is_valid_application_status_transition(
 mod tests {
     use super::*;
 
+    #[cfg(feature = "postgres-migration-tests")]
+    #[sqlx::test(migrations = "./migrations")]
+    async fn new_applications_follow_admin_target_hierarchy(pool: PgPool) {
+        use axum::extract::FromRequest;
+
+        sqlx::raw_sql(
+            "INSERT INTO divisions (id, name) VALUES (9101, 'Divisi Uji A'), (9102, 'Divisi Uji B');
+             INSERT INTO departments (id, division_id, name, is_vacancy_unit, is_secretariat) VALUES
+                 (9201, 9101, 'Departemen Teknik', TRUE, FALSE),
+                 (9202, 9101, 'Sekretariat Divisi Uji A', TRUE, TRUE),
+                 (9203, 9102, 'Departemen Teknik', TRUE, FALSE);
+             INSERT INTO bureaus (id, department_id, name, unit_type, is_vacancy_unit)
+                 VALUES (9301, 9201, 'Las', 'bengkel', TRUE);
+             INSERT INTO admins (id, name, admin_role, division_id, department_id, password_hash) VALUES
+                 (9400, 'Super Admin Uji', 'super_admin', NULL, NULL, 'hash'),
+                 (9401, 'Kadiv A', 'division_head', 9101, NULL, 'hash'),
+                 (9402, 'Kadep A', 'department_head', NULL, 9201, 'hash'),
+                 (9403, 'Kadiv B', 'division_head', 9102, NULL, 'hash'),
+                 (9404, 'Kadep B', 'department_head', NULL, 9203, 'hash');
+             INSERT INTO admin_permissions (admin_id, permission_key)
+                 SELECT id, 'applications.view' FROM admins WHERE id BETWEEN 9401 AND 9404;
+             INSERT INTO applicants (id, name, employee_number, division_id, department_id, password_hash)
+                 VALUES (9501, 'Pelamar Uji', '9501', 9102, 9203, 'hash');
+             INSERT INTO applicant_documents (applicant_id, document_type, file_name, file_size, content)
+                 VALUES (9501, 'cv', 'cv.pdf', 8, convert_to('%PDF-1.7', 'UTF8'));
+             UPDATE application_batches
+                 SET registration_start = (NOW() AT TIME ZONE 'Asia/Jakarta')::date - 1,
+                     registration_end = (NOW() AT TIME ZONE 'Asia/Jakarta')::date + 1,
+                     interview_start = (NOW() AT TIME ZONE 'Asia/Jakarta')::date + 2,
+                     interview_end = (NOW() AT TIME ZONE 'Asia/Jakarta')::date + 3;",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let state = AppState {
+            pool,
+            push_service: None,
+            files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
+            nik_crypto: Arc::new(NikCrypto::for_tests()),
+        };
+        let (applicant_token, token_hash) = create_token();
+        sqlx::query("INSERT INTO applicant_tokens (applicant_id, token_hash, expires_at) VALUES (9501, $1, NOW() + INTERVAL '1 day')")
+            .bind(token_hash)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let session_headers = |token: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                COOKIE,
+                format!("{SESSION_COOKIE_NAME}={token}").parse().unwrap(),
+            );
+            headers
+        };
+        let applicant_headers = session_headers(&applicant_token);
+
+        let mut submissions = Vec::new();
+        for (department_id, bureau_id, label) in [
+            (9201, None, "Divisi Uji A / Departemen Teknik"),
+            (
+                9201,
+                Some(9301),
+                "Divisi Uji A / Departemen Teknik / Bengkel - Las",
+            ),
+            (9202, None, "Divisi Uji A / Sekretariat Divisi Uji A"),
+            (9203, None, "Divisi Uji B / Departemen Teknik"),
+        ] {
+            let mut fields = vec![
+                ("target_department_id", department_id.to_string()),
+                ("employee_number", "9501".to_owned()),
+                ("applicant_full_name", "Pelamar Uji".to_owned()),
+                ("education_level", "D4/S1".to_owned()),
+                ("study_field", "Teknik".to_owned()),
+                ("motivation", "Pengembangan karier".to_owned()),
+            ];
+            if let Some(bureau_id) = bureau_id {
+                fields.push(("target_bureau_id", bureau_id.to_string()));
+            }
+            let mut body = String::new();
+            for (field, value) in fields {
+                body.push_str(&format!("--scope-test\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n"));
+            }
+            body.push_str("--scope-test--\r\n");
+            let request = Request::builder()
+                .header(CONTENT_TYPE, "multipart/form-data; boundary=scope-test")
+                .body(Body::from(body))
+                .unwrap();
+            let multipart = Multipart::from_request(request, &state).await.unwrap();
+            let (_, Json(application)) =
+                create_application(State(state.clone()), applicant_headers.clone(), multipart)
+                    .await
+                    .unwrap();
+            submissions.push((
+                application["application_id"].as_str().unwrap().to_owned(),
+                label,
+            ));
+        }
+
+        for (admin_id, visible) in [
+            (9400, &submissions[..]),
+            (9401, &submissions[..3]),
+            (9402, &submissions[..2]),
+            (9403, &submissions[3..]),
+            (9404, &submissions[3..]),
+        ] {
+            let (token, token_hash) = create_token();
+            sqlx::query("INSERT INTO admin_tokens (admin_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL '1 day')")
+                .bind(admin_id)
+                .bind(token_hash)
+                .execute(&state.pool)
+                .await
+                .unwrap();
+            let headers = session_headers(&token);
+            let mut expected: Vec<(&str, &str)> = visible
+                .iter()
+                .map(|(id, label)| (id.as_str(), *label))
+                .collect();
+            expected.sort_unstable();
+
+            let Json(rows) = admin_list_applications(State(state.clone()), headers.clone())
+                .await
+                .unwrap();
+            let mut actual: Vec<_> = rows
+                .data
+                .iter()
+                .map(|row| (row.id.as_str(), row.target_label.as_str()))
+                .collect();
+            actual.sort_unstable();
+            assert_eq!(actual, expected, "application list for admin {admin_id}");
+
+            let Json(notifications) =
+                admin_list_notifications(State(state.clone()), headers.clone())
+                    .await
+                    .unwrap();
+            let mut actual: Vec<_> = notifications
+                .data
+                .iter()
+                .map(|row| (row.application_id.as_str(), row.target_label.as_str()))
+                .collect();
+            actual.sort_unstable();
+            assert_eq!(actual, expected, "notifications for admin {admin_id}");
+            assert_eq!(notifications.unread_count, expected.len() as i64);
+
+            let Json(metrics) = admin_dashboard(
+                State(state.clone()),
+                headers.clone(),
+                Query(AdminDashboardQuery { batch_id: None }),
+            )
+            .await
+            .unwrap();
+            assert_eq!(metrics.applications_total, expected.len() as i64);
+
+            for (id, label) in &submissions {
+                let detail =
+                    admin_get_application(State(state.clone()), headers.clone(), Path(id.clone()))
+                        .await;
+                if expected.contains(&(id.as_str(), *label)) {
+                    assert_eq!(detail.unwrap().0.application.target_label, *label);
+                } else {
+                    assert!(matches!(detail, Err(ApiError::NotFound(_))));
+                }
+            }
+
+            if admin_id == 9400 {
+                let Json(accounts) = admin_list_admin_accounts(State(state.clone()), headers)
+                    .await
+                    .unwrap();
+                let scope_label = |id| {
+                    accounts["data"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|account| account["id"] == id)
+                        .unwrap()["scope_label"]
+                        .as_str()
+                        .unwrap()
+                };
+                assert_eq!(scope_label(9401), "Divisi Uji A");
+                assert_eq!(scope_label(9402), "Divisi Uji A / Departemen Teknik");
+                assert_eq!(scope_label(9404), "Divisi Uji B / Departemen Teknik");
+            }
+        }
+    }
+
     #[test]
     fn application_status_transitions_follow_the_selection_stages() {
         assert!(is_valid_application_status_transition(
