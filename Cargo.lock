@@ -113,11 +113,13 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "app-backend"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm 0.10.3",
  "argon2",
  "axum",
  "base64 0.22.1",
  "dotenvy",
  "hex",
+ "hmac 0.12.1",
  "rand_core 0.6.4",
  "reqwest",
  "serde",

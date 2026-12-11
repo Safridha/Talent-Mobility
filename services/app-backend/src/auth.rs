@@ -51,6 +51,7 @@ pub(super) async fn login(
             .await
             .map_err(internal_error)?;
 
+            let nik = state.nik_crypto.decrypt(&applicant.nik)?;
             let mut headers = HeaderMap::new();
             headers.insert(SET_COOKIE, session_cookie(Some(&token))?);
             return Ok((
@@ -61,7 +62,7 @@ pub(super) async fn login(
                         name: applicant.name,
                         email: applicant.email,
                         employee_number: applicant.employee_number,
-                        nik: applicant.nik,
+                        nik,
                         division_id: applicant.division_id,
                         division_name: applicant.division_name,
                         must_change_password: applicant.must_change_password,
@@ -282,7 +283,7 @@ pub(super) async fn current_session(
 ) -> Result<Json<LoginResponse>, ApiError> {
     let account = authorized_account_identity(&state.pool, &headers).await?;
     if account.role == "applicant" {
-        let applicant = sqlx::query_as::<_, Applicant>(
+        let mut applicant = sqlx::query_as::<_, Applicant>(
             "SELECT a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, COALESCE(a.nik, '') AS nik, a.division_id, d.name AS division_name, a.must_change_password FROM applicants a LEFT JOIN employee_divisions d ON d.id = a.division_id WHERE a.id = $1 AND a.is_active = TRUE",
         )
         .bind(account.id)
@@ -290,6 +291,7 @@ pub(super) async fn current_session(
         .await
         .map_err(internal_error)?
         .ok_or(ApiError::Unauthorized)?;
+        applicant.nik = state.nik_crypto.decrypt(&applicant.nik)?;
         return Ok(Json(LoginResponse::Applicant(AuthResponse {
             role: "applicant".to_owned(),
             applicant,
@@ -381,7 +383,7 @@ pub(super) async fn get_account_profile(
 
     if account.role == "applicant" {
         return Ok(Json(
-            build_applicant_profile_response(&state.pool, account.id).await?,
+            build_applicant_profile_response(&state.pool, &state.nik_crypto, account.id).await?,
         ));
     }
     Ok(Json(AccountProfileResponse {
@@ -420,23 +422,26 @@ pub(super) async fn update_account_profile(
             Some(value) => normalize_optional_email(Some(value))?,
             None => None,
         };
-        // NIK: absent keeps existing; present must be a valid 16-digit Indonesian NIK.
+        // NIK: absent keeps existing; present must be a valid 16-digit Indonesian NIK (encrypted with AES-256-GCM + HMAC blind index).
         let update_nik = request.nik.is_some();
-        let new_nik = match request.nik.as_deref() {
-            Some(value) => Some(
-                normalize_optional_nik(Some(value))?
-                    .ok_or(ApiError::BadRequest("NIK wajib diisi (16 digit angka)."))?,
-            ),
-            None => None,
+        let (new_nik_enc, new_nik_hash) = match request.nik.as_deref() {
+            Some(value) => {
+                let normalized = normalize_optional_nik(Some(value))?
+                    .ok_or(ApiError::BadRequest("NIK wajib diisi (16 digit angka)."))?;
+                let (enc, hash) = state.nik_crypto.encrypt(&normalized)?;
+                (Some(enc), Some(hash))
+            }
+            None => (None, None),
         };
         let result = sqlx::query_as::<_, (String, String, String)>(
-            "UPDATE applicants SET name = $1, email = CASE WHEN $2 THEN $3 ELSE email END, nik = CASE WHEN $4 THEN $5 ELSE nik END WHERE id = $6 RETURNING name, COALESCE(email, ''), COALESCE(employee_number, '')",
+            "UPDATE applicants SET name = $1, email = CASE WHEN $2 THEN $3 ELSE email END, nik = CASE WHEN $4 THEN $5 ELSE nik END, nik_blind_index = CASE WHEN $4 THEN $6 ELSE nik_blind_index END WHERE id = $7 RETURNING name, COALESCE(email, ''), COALESCE(employee_number, '')",
         )
         .bind(name)
         .bind(update_email)
         .bind(new_email)
         .bind(update_nik)
-        .bind(new_nik)
+        .bind(new_nik_enc)
+        .bind(new_nik_hash)
         .bind(account.id)
         .fetch_optional(&state.pool)
         .await;
@@ -444,7 +449,10 @@ pub(super) async fn update_account_profile(
             Ok(Some(profile)) => profile,
             Ok(None) => return Err(ApiError::Unauthorized),
             Err(error) if is_unique_violation(&error) => {
-                if unique_violation_constraint(&error) == Some("applicants_nik_unique") {
+                if matches!(
+                    unique_violation_constraint(&error),
+                    Some("applicants_nik_blind_index_unique" | "applicants_nik_unique")
+                ) {
                     return Err(ApiError::Conflict("NIK sudah digunakan akun lain."));
                 }
                 return Err(ApiError::Conflict("Email sudah digunakan akun lain."));
@@ -508,7 +516,7 @@ pub(super) async fn update_account_profile(
 
     if account.role == "applicant" {
         return Ok(Json(
-            build_applicant_profile_response(&state.pool, account.id).await?,
+            build_applicant_profile_response(&state.pool, &state.nik_crypto, account.id).await?,
         ));
     }
     Ok(Json(AccountProfileResponse {
@@ -545,6 +553,7 @@ type ApplicantProfileRow = (
 
 async fn build_applicant_profile_response(
     pool: &PgPool,
+    nik_crypto: &NikCrypto,
     applicant_id: i64,
 ) -> Result<AccountProfileResponse, ApiError> {
     let row = sqlx::query_as::<_, ApplicantProfileRow>(
@@ -555,12 +564,13 @@ async fn build_applicant_profile_response(
     .await
     .map_err(internal_error)?
     .ok_or(ApiError::Unauthorized)?;
+    let nik = nik_crypto.decrypt_optional(row.3)?;
     Ok(AccountProfileResponse {
         role: "applicant".to_owned(),
         name: row.0,
         email: row.1,
         employee_number: row.2,
-        nik: row.3,
+        nik,
         division_id: row.4,
         department_id: row.5,
         division_name: row.6,
@@ -607,7 +617,7 @@ pub(super) async fn update_applicant_employee_profile(
         ));
     }
     Ok(Json(
-        build_applicant_profile_response(&state.pool, account.id).await?,
+        build_applicant_profile_response(&state.pool, &state.nik_crypto, account.id).await?,
     ))
 }
 

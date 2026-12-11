@@ -47,6 +47,7 @@ mod file_store;
 mod files_cli;
 mod idempotency;
 mod jobs;
+mod nik_crypto;
 mod push;
 mod theme;
 mod turnstile;
@@ -63,6 +64,7 @@ use employee_master::*;
 use file_store::{FileStore, PendingFiles};
 use idempotency::*;
 use jobs::*;
+use nik_crypto::NikCrypto;
 use push::*;
 use turnstile::verify_turnstile;
 use zip_archive::*;
@@ -72,6 +74,7 @@ struct AppState {
     pool: PgPool,
     push_service: Option<Arc<PushService>>,
     files: FileStore,
+    nik_crypto: Arc<NikCrypto>,
 }
 
 const MAX_APPLICATION_FILE_BYTES: usize = 5 * 1024 * 1024;
@@ -909,6 +912,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(command) = env::args().nth(1) {
         return files_cli::run(&command, &pool, &files).await;
     }
+    let nik_crypto = Arc::new(NikCrypto::from_env()?);
+    nik_crypto.migrate_plaintext_niks(&pool).await?;
     ensure_application_public_ids(&pool).await?;
     file_maintenance::spawn_background_workers(pool.clone(), files.clone());
     load_default_applicant_password()?;
@@ -1142,6 +1147,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pool,
             push_service,
             files,
+            nik_crypto,
         });
 
     let address: SocketAddr = env::var("APP_ADDR")
@@ -1961,6 +1967,7 @@ mod tests {
             pool: pool.clone(),
             push_service: None,
             files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
+            nik_crypto: Arc::new(NikCrypto::for_tests()),
         };
         let division_id: i64 = sqlx::query_scalar(
             "INSERT INTO divisions (name, description, secretariat_name, secretariat_description) VALUES ('Hierarchy Test Division', 'Division description', '', '') RETURNING id",
@@ -2012,6 +2019,7 @@ mod tests {
             pool: pool.clone(),
             push_service: None,
             files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
+            nik_crypto: Arc::new(NikCrypto::for_tests()),
         };
         let password_hash = hash_password("Correct!Password123").unwrap();
         sqlx::query("INSERT INTO applicants (name, employee_number, password_hash) VALUES ('Applicant', '5551234', $1)")
@@ -2220,6 +2228,7 @@ mod tests {
             pool,
             push_service: None,
             files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
+            nik_crypto: Arc::new(NikCrypto::for_tests()),
         };
         // Applications need an open batch; keep the seeded one open around today so the test does not
         // depend on the calendar.
@@ -3914,6 +3923,7 @@ mod tests {
             pool,
             push_service: None,
             files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
+            nik_crypto: Arc::new(NikCrypto::for_tests()),
         };
         insert_bootstrap_admin(
             &state.pool,
@@ -4311,6 +4321,7 @@ mod tests {
             pool: pool.clone(),
             push_service: None,
             files: FileStore::new(std::env::temp_dir().join("app-backend-test-storage")),
+            nik_crypto: Arc::new(NikCrypto::for_tests()),
         };
 
         // 1. Registration closed: the selection period is running.

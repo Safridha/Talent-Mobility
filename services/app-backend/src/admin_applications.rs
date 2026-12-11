@@ -128,7 +128,7 @@ pub(super) async fn admin_list_applications(
     let admin = authorized_admin_context(&state.pool, &headers).await?;
     admin.require_permission(APPLICATIONS_VIEW)?;
     let scope_filter = "($1 IN ('super_admin', 'admin') OR ($1 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $2) OR ($1 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $3))";
-    let data = sqlx::query_as::<_, AdminApplication>(
+    let mut data = sqlx::query_as::<_, AdminApplication>(
         &format!("SELECT applications.public_id AS id, applications.batch_id, application_batches.name AS batch_name, COALESCE(applications.applicant_full_name, applicants.name) AS applicant_name, COALESCE(applicants.email, '') AS applicant_email, applicants.nik AS applicant_nik, {APPLICATION_TARGET_FIELDS}, applications.employee_number, applications.origin_division, applications.origin_unit, applications.education_level, applications.study_field, applications.current_position, applications.current_unit, applications.motivation, applications.status, (SELECT COUNT(*) FROM applicant_documents WHERE applicant_id = applications.applicant_id) AS documents_count, applications.created_at::text AS created_at FROM applications JOIN applicants ON applicants.id = applications.applicant_id {APPLICATION_TARGET_JOINS} WHERE {scope_filter} ORDER BY applications.created_at DESC"),
     )
     .bind(&admin.admin_role)
@@ -137,6 +137,11 @@ pub(super) async fn admin_list_applications(
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
+    for application in &mut data {
+        application.applicant_nik = state
+            .nik_crypto
+            .decrypt_optional(application.applicant_nik.take())?;
+    }
     Ok(Json(AdminApplicationsResponse { data }))
 }
 
@@ -166,9 +171,12 @@ pub(super) async fn admin_get_application(
     .fetch_optional(&state.pool)
     .await
     .map_err(internal_error)?;
-    let Some(application) = application else {
+    let Some(mut application) = application else {
         return Err(ApiError::NotFound("Lamaran tidak ditemukan."));
     };
+    application.applicant_nik = state
+        .nik_crypto
+        .decrypt_optional(application.applicant_nik.take())?;
     let documents = sqlx::query_as::<_, ApplicationDocumentSummary>(
         "SELECT id, document_type, file_name, file_size FROM applicant_documents WHERE applicant_id = $1 ORDER BY created_at, id",
     )
