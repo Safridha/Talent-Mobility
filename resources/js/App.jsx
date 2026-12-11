@@ -138,8 +138,11 @@ export default function App() {
   // Explicit sign-in from the login dialog: same as handleLogin plus a short welcome animation.
   function handleInteractiveLogin(newSession) {
     handleLogin(newSession)
+    const isApplicant = Boolean(newSession.applicant && !newSession.admin)
     const active = newSession.admin ?? newSession.applicant
-    if (!active?.must_change_password && active?.email) showTransition('login', 1100)
+    if (!active?.must_change_password && active?.email && (!isApplicant || active?.nik)) {
+      showTransition('login', 1100)
+    }
   }
 
   async function runLogout(path, storageKey, clearSession) {
@@ -185,6 +188,7 @@ export default function App() {
           ...session.applicant,
           name: profile.name,
           email: profile.email,
+          nik: profile.nik ?? session.applicant.nik ?? '',
           division_id: profile.division_id,
           division_name: profile.division_name,
         },
@@ -208,7 +212,11 @@ export default function App() {
   }, [audience, isKnownPath])
 
   const activeAccount = adminSession?.admin ?? session?.applicant
-  const needsOnboarding = Boolean(activeAccount && (activeAccount.must_change_password || !activeAccount.email))
+  const isApplicantAccount = Boolean(session?.applicant && !adminSession)
+  const needsOnboarding = Boolean(
+    activeAccount
+    && (activeAccount.must_change_password || !activeAccount.email || (isApplicantAccount && !activeAccount.nik)),
+  )
 
   if (!isKnownPath && !needsOnboarding && previousAudience.current === audience) {
     return <NotFoundPage />

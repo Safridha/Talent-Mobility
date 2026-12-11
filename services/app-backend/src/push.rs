@@ -285,10 +285,21 @@ pub(super) fn dispatch_applicant_push(
     pool: PgPool,
     push_service: Option<Arc<PushService>>,
     applicant_id: i64,
+    new_status: String,
 ) {
     let Some(push_service) = push_service else {
         return;
     };
+    let status_label = match new_status.as_str() {
+        "screening" => "Seleksi berkas",
+        "interview" => "Tahap wawancara",
+        "accepted" => "Diterima",
+        "rejected" => "Tidak lolos",
+        _ => "Diperbarui",
+    };
+    let body = format!(
+        "Status lamaran Anda berubah menjadi {status_label}. Buka aplikasi untuk melihat detailnya."
+    );
     tokio::spawn(async move {
         let subscriptions = sqlx::query_as::<_, StoredPushSubscription>(
             "SELECT subscriptions.id, subscriptions.endpoint, subscriptions.p256dh, subscriptions.auth FROM web_push_subscriptions AS subscriptions JOIN applicants ON applicants.id = subscriptions.applicant_id WHERE subscriptions.applicant_id = $1 AND applicants.is_active = TRUE",
@@ -303,10 +314,8 @@ pub(super) fn dispatch_applicant_push(
                     &push_service,
                     subscriptions,
                     PushPayload {
-                        title: "Pembaruan lamaran".to_owned(),
-                        body:
-                            "Ada pembaruan pada proses lamaran Anda. Masuk untuk melihat detailnya."
-                                .to_owned(),
+                        title: "Pembaruan status lamaran".to_owned(),
+                        body,
                         url: "/lamaran".to_owned(),
                         tag: "application-status",
                     },

@@ -2588,3 +2588,184 @@ button.batch-chip:hover { background: var(--c-e2e8f0); }
     transform: none;
   }
 }
+
+.pwa-push-prompt {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  width: min(352px, calc(100vw - 24px));
+  background: var(--surface, #ffffff);
+  color: var(--text, #16243b);
+  border: 1px solid var(--border, #dfe6f0);
+  border-radius: 14px;
+  padding: 14px 16px 12px;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: pwa-prompt-in 0.24s ease-out;
+}
+
+@keyframes pwa-prompt-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pwa-push-prompt-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.pwa-push-prompt-icon {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--brand-soft, #e9f1ff);
+  color: var(--brand, #174ea6);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pwa-push-prompt-head strong {
+  display: block;
+  font-size: 0.9rem;
+  line-height: 1.3;
+  margin-bottom: 3px;
+}
+
+.pwa-push-prompt-head p {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--muted, #5c6c84);
+}
+
+.pwa-push-prompt-close {
+  flex: 0 0 auto;
+  margin: -4px -6px 0 auto;
+  background: transparent;
+  border: 0;
+  color: var(--muted, #5c6c84);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+  display: inline-flex;
+}
+
+.pwa-push-prompt-close:hover {
+  background: var(--surface-alt, #f1f5f9);
+  color: var(--text, #16243b);
+}
+
+.pwa-push-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pwa-push-prompt-btn {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.pwa-push-prompt-btn.primary {
+  background: var(--brand, #174ea6);
+  color: #ffffff;
+}
+
+.pwa-push-prompt-btn.secondary {
+  background: var(--surface-alt, #f1f5f9);
+  color: var(--text, #16243b);
+  border-color: var(--border, #dfe6f0);
+}
+
+.pwa-push-prompt-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.pwa-push-prompt-status,
+.pwa-push-prompt-error,
+.pwa-push-prompt-ios-hint {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.pwa-push-prompt-status {
+  color: #137333;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.pwa-push-prompt-error {
+  color: #c5221f;
+  font-weight: 600;
+}
+
+.pwa-push-prompt-ios-hint {
+  color: var(--muted, #5c6c84);
+  background: var(--surface-alt, #f8fafc);
+  border: 1px solid var(--border, #dfe6f0);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+
+.pwa-push-prompt-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 4px;
+  border-top: 1px solid var(--border, #edf2f7);
+}
+
+.pwa-push-prompt-footer button {
+  background: transparent;
+  border: 0;
+  padding: 2px 4px;
+  font-size: 0.75rem;
+  color: var(--muted, #64748b);
+  cursor: pointer;
+}
+
+.pwa-push-prompt-footer button:hover {
+  color: var(--text, #16243b);
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  .pwa-push-prompt {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pwa-push-prompt {
+    animation: none;
+  }
+}

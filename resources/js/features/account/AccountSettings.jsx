@@ -8,6 +8,7 @@ import { meetsPasswordRequirements } from '../../components/passwordValidation'
 import SuccessPopup from '../../components/SuccessPopup'
 import { prepareAvatar } from './prepareAvatar'
 import { EDUCATION_OPTIONS } from './employeeOptions'
+import { cleanNikInput, validateNik } from './nikValidation'
 import SearchableSelect from '../../components/SearchableSelect'
 
 export function AccountSettingsPage({
@@ -22,6 +23,7 @@ export function AccountSettingsPage({
   const [name, setName] = useState(session.user.name)
   const [email, setEmail] = useState(session.user.email || '')
   const [employeeNumber, setEmployeeNumber] = useState(session.user.employee_number || '')
+  const [nik, setNik] = useState(cleanNikInput(session.user.nik || ''))
   const isApplicant = session.role === 'applicant'
   const [master, setMaster] = useState({ bureaus: [] })
   const [masterError, setMasterError] = useState('')
@@ -75,6 +77,7 @@ export function AccountSettingsPage({
         setName(profile.name)
         setEmail(profile.email || '')
         setEmployeeNumber(profile.employee_number || '')
+        setNik(cleanNikInput(profile.nik || ''))
         applyEmployeeProfile(profile)
       })
       .catch((requestError) => {
@@ -120,11 +123,21 @@ export function AccountSettingsPage({
     event.preventDefault()
     setError('')
     setNotice('')
+    const cleanedNik = cleanNikInput(nik)
+    if (isApplicant) {
+      const nikCheck = validateNik(cleanedNik, { required: true })
+      if (!nikCheck.valid) {
+        setError(nikCheck.message)
+        return
+      }
+    }
     setIsSavingProfile(true)
     try {
+      const profilePayload = canEditEmail ? { name: name.trim(), email: email.trim() } : { name: name.trim() }
+      if (isApplicant) profilePayload.nik = cleanedNik
       const profile = await apiRequest('/account/profile', {
         method: 'PATCH',
-        body: JSON.stringify(canEditEmail ? { name: name.trim(), email: email.trim() } : { name: name.trim() }),
+        body: JSON.stringify(profilePayload),
       })
       let saved = profile
       if (isApplicant) {
@@ -143,6 +156,7 @@ export function AccountSettingsPage({
       setName(saved.name)
       setEmail(saved.email || '')
       setEmployeeNumber(saved.employee_number || '')
+      setNik(cleanNikInput(saved.nik || ''))
       onProfileUpdated(saved)
       setNotice('Profil berhasil diperbarui.')
     } catch (requestError) {
@@ -285,6 +299,27 @@ export function AccountSettingsPage({
               )}
               {isApplicant && (
                 <>
+                  <label><span>NIK (16 digit KTP) <em>*</em></span>
+                    <input
+                      autoComplete="off"
+                      inputMode="numeric"
+                      maxLength={16}
+                      onChange={(event) => setNik(cleanNikInput(event.target.value))}
+                      placeholder="16 digit angka sesuai KTP"
+                      required
+                      value={nik}
+                    />
+                    {(() => {
+                      const check = validateNik(nik, { required: true })
+                      return (
+                        <span className={`account-settings-hint${nik && !check.valid ? ' error' : ''}`}>
+                          {nik
+                            ? (check.valid ? 'Format NIK valid (16/16 digit).' : check.message)
+                            : `${nik.length}/16 digit angka sesuai KTP.`}
+                        </span>
+                      )
+                    })()}
+                  </label>
                   <label>Divisi
                     <input readOnly value={divisionName || 'Belum ditetapkan'} />
                     <span className="account-settings-hint">Hubungi admin untuk memperbarui divisi pada akun Anda.</span>

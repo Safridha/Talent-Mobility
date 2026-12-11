@@ -58,7 +58,12 @@ export default function PushNotificationControl() {
     }
 
     void loadPushState()
-    return () => { active = false }
+    const handleSync = () => { void loadPushState() }
+    window.addEventListener('talent-mobility:push-changed', handleSync)
+    return () => {
+      active = false
+      window.removeEventListener('talent-mobility:push-changed', handleSync)
+    }
   }, [])
 
   async function enablePush() {
@@ -89,6 +94,7 @@ export default function PushNotificationControl() {
       }
       setSubscription(createdSubscription)
       setNotice('Notifikasi push berhasil diaktifkan di perangkat ini.')
+      window.dispatchEvent(new Event('talent-mobility:push-changed'))
     } catch (requestError) {
       setError(requestError.message || 'Notifikasi push belum dapat diaktifkan.')
     } finally {
@@ -109,6 +115,7 @@ export default function PushNotificationControl() {
       await subscription.unsubscribe()
       setSubscription(null)
       setNotice('Notifikasi push dinonaktifkan di perangkat ini.')
+      window.dispatchEvent(new Event('talent-mobility:push-changed'))
     } catch (requestError) {
       setError(requestError.message || 'Notifikasi push belum dapat dinonaktifkan.')
     } finally {

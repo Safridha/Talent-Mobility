@@ -10,6 +10,7 @@ import ModalBackdrop from '../../components/ModalBackdrop'
 import SuccessPopup from '../../components/SuccessPopup'
 import SearchableSelect from '../../components/SearchableSelect'
 import PushNotificationControl from '../../components/PushNotificationControl'
+import PwaPushPrompt from '../../components/PwaPushPrompt'
 import AccountSettingsMenu from '../../components/account/AccountSettingsMenu'
 import { AccountSettingsPage } from '../account/AccountSettings'
 import { useAccountAvatar } from '../account/useAccountAvatar.ts'
@@ -947,6 +948,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
           onClose={() => setSelectedApplicationId(null)}
         />
       )}
+      {isAuthenticated && <PwaPushPrompt />}
     </main>
   )
 }

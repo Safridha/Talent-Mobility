@@ -230,6 +230,9 @@ struct ProfileUpdateRequest {
     /// Absent: unchanged. Applicants may clear it with a blank value; admins must keep a valid email.
     #[serde(default)]
     email: Option<String>,
+    /// Absent: unchanged. Applicants may set or update their 16-digit Indonesian NIK.
+    #[serde(default)]
+    nik: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -246,6 +249,7 @@ struct AccountProfileResponse {
     name: String,
     email: String,
     employee_number: String,
+    nik: Option<String>,
     // Applicant roster details (null for admins).
     division_id: Option<i64>,
     department_id: Option<i64>,
@@ -277,6 +281,8 @@ struct AdminApplicantCreateRequest {
 struct ApplicantProfileInput {
     #[serde(default)]
     employee_number: Option<String>,
+    #[serde(default)]
+    nik: Option<String>,
     #[serde(default)]
     division_id: Option<i64>,
     #[serde(default)]
@@ -377,6 +383,7 @@ struct Applicant {
     name: String,
     email: String,
     employee_number: String,
+    nik: String,
     division_id: Option<i64>,
     division_name: Option<String>,
     must_change_password: bool,
@@ -420,6 +427,7 @@ struct ApplicantRecord {
     name: String,
     email: String,
     employee_number: String,
+    nik: String,
     division_id: Option<i64>,
     division_name: Option<String>,
     password_hash: String,
@@ -545,6 +553,7 @@ struct AdminApplicantAccount {
     name: String,
     email: String,
     employee_number: Option<String>,
+    nik: Option<String>,
     division_id: Option<i64>,
     department_id: Option<i64>,
     division_name: Option<String>,
@@ -747,6 +756,7 @@ struct AdminApplication {
     batch_name: Option<String>,
     applicant_name: String,
     applicant_email: String,
+    applicant_nik: Option<String>,
     job_id: Option<String>,
     job_title: String,
     target_key: String,
@@ -1368,6 +1378,7 @@ fn validate_account_password(role: &str, password: &str) -> Result<(), ApiError>
 
 struct CleanApplicantProfile {
     employee_number: Option<String>,
+    nik: Option<String>,
     division_id: Option<i64>,
     department_id: Option<i64>,
     bureau_id: Option<i64>,
@@ -1442,6 +1453,7 @@ async fn resolve_applicant_profile(
     }
     Ok(CleanApplicantProfile {
         employee_number: clean_profile_text(&input.employee_number, 40)?,
+        nik: normalize_optional_nik(input.nik.as_deref())?,
         division_id,
         department_id: input.department_id,
         bureau_id: input.bureau_id,
@@ -1601,6 +1613,70 @@ fn normalize_optional_email(email: Option<&str>) -> Result<Option<String>, ApiEr
     Ok(Some(email))
 }
 
+const VALID_INDONESIAN_PROVINCE_CODES: &[u8] = &[
+    11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 31, 32, 33, 34, 35, 36, 51, 52, 53, 61, 62, 63, 64, 65,
+    71, 72, 73, 74, 75, 76, 81, 82, 91, 92, 93, 94, 95, 96,
+];
+
+/// Validates a 16-digit Indonesian NIK (Nomor Induk Kependudukan / KTP).
+fn normalize_optional_nik(nik: Option<&str>) -> Result<Option<String>, ApiError> {
+    let trimmed = nik.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != 16 || !bytes.iter().all(u8::is_ascii_digit) {
+        return Err(ApiError::BadRequest(
+            "NIK harus terdiri dari tepat 16 digit angka.",
+        ));
+    }
+    if bytes.iter().all(|&digit| digit == bytes[0]) {
+        return Err(ApiError::BadRequest(
+            "Format NIK tidak valid (tidak boleh semua angka sama).",
+        ));
+    }
+    let parse_two = |start: usize| -> u8 { (bytes[start] - b'0') * 10 + (bytes[start + 1] - b'0') };
+    let province = parse_two(0);
+    let regency = parse_two(2);
+    let district = parse_two(4);
+    let day_raw = parse_two(6);
+    let month = parse_two(8);
+    let sequence = &trimmed[12..16];
+
+    if !VALID_INDONESIAN_PROVINCE_CODES.contains(&province) {
+        return Err(ApiError::BadRequest(
+            "Kode provinsi (2 digit awal) pada NIK tidak valid.",
+        ));
+    }
+    if regency == 0 || district == 0 {
+        return Err(ApiError::BadRequest(
+            "Kode kabupaten/kota atau kecamatan pada NIK tidak valid.",
+        ));
+    }
+    let day = if day_raw > 40 { day_raw - 40 } else { day_raw };
+    if !(1..=31).contains(&day) || !(1..=12).contains(&month) {
+        return Err(ApiError::BadRequest(
+            "Tanggal atau bulan lahir pada NIK tidak valid.",
+        ));
+    }
+    let max_days_in_month = match month {
+        2 => 29,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if day > max_days_in_month {
+        return Err(ApiError::BadRequest(
+            "Tanggal lahir pada NIK tidak valid untuk bulan tersebut.",
+        ));
+    }
+    if sequence == "0000" {
+        return Err(ApiError::BadRequest(
+            "Nomor urut registrasi (4 digit terakhir) pada NIK tidak valid.",
+        ));
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
 fn validate_applicant_password(password: &str) -> Result<(), ApiError> {
     validate_password_strength(password)
 }
@@ -1644,6 +1720,12 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         .and_then(|database_error| database_error.code())
         .as_deref()
         == Some("23505")
+}
+
+fn unique_violation_constraint(error: &sqlx::Error) -> Option<&str> {
+    error
+        .as_database_error()
+        .and_then(|database_error| database_error.constraint())
 }
 
 fn is_foreign_key_violation(error: &sqlx::Error) -> bool {
@@ -3337,6 +3419,7 @@ mod tests {
             Json(ProfileUpdateRequest {
                 name: "Updated Audit Admin".to_owned(),
                 email: None,
+                nik: None,
             }),
         )
         .await
@@ -4301,5 +4384,37 @@ mod tests {
             submit(&state, &headers, departments[3]).await,
             Err(ApiError::Conflict(_))
         ));
+    }
+
+    #[test]
+    fn validates_indonesian_nik_format() {
+        assert_eq!(normalize_optional_nik(None).unwrap(), None);
+        assert_eq!(normalize_optional_nik(Some("   ")).unwrap(), None);
+        // Valid male (15-08-1995, Jawa Timur 35)
+        assert_eq!(
+            normalize_optional_nik(Some("3578011508950002")).unwrap(),
+            Some("3578011508950002".to_owned())
+        );
+        // Valid female (12-05-1994 -> day 52, Jawa Timur 35)
+        assert_eq!(
+            normalize_optional_nik(Some("3578015205940001")).unwrap(),
+            Some("3578015205940001".to_owned())
+        );
+        // Invalid lengths & characters
+        assert!(normalize_optional_nik(Some("357801150895000")).is_err());
+        assert!(normalize_optional_nik(Some("35780115089500021")).is_err());
+        assert!(normalize_optional_nik(Some("357801150895000A")).is_err());
+        // All same digits
+        assert!(normalize_optional_nik(Some("1111111111111111")).is_err());
+        // Invalid province code
+        assert!(normalize_optional_nik(Some("9978011508950001")).is_err());
+        // Zero kab/kec
+        assert!(normalize_optional_nik(Some("3500011508950001")).is_err());
+        assert!(normalize_optional_nik(Some("3578001508950001")).is_err());
+        // Invalid calendar date (31 Feb) and month 13
+        assert!(normalize_optional_nik(Some("3578013102950001")).is_err());
+        assert!(normalize_optional_nik(Some("3578011513950001")).is_err());
+        // Zero sequence
+        assert!(normalize_optional_nik(Some("3578011508950000")).is_err());
     }
 }

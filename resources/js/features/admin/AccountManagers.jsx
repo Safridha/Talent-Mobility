@@ -11,6 +11,7 @@ import SuccessPopup from '../../components/SuccessPopup'
 import ApplicantImportDialog from './ApplicantImportDialog'
 import EmployeeMasterManager from './EmployeeMasterManager'
 import { EDUCATION_OPTIONS } from '../account/employeeOptions'
+import { cleanNikInput, validateNik } from '../account/nikValidation'
 
 
 const adminRoles = [
@@ -109,6 +110,7 @@ function emptyAccountForm() {
   return {
     name: '',
     employee_number: '',
+    nik: '',
     division_id: '',
     department_id: '',
     bureau_id: '',
@@ -263,11 +265,19 @@ export function AccountListManager({
       setError('Akun admin harus memiliki setidaknya satu hak akses.')
       return
     }
+    if (!isAdminAccount && form.nik.trim()) {
+      const nikCheck = validateNik(form.nik, { required: false })
+      if (!nikCheck.valid) {
+        setError(nikCheck.message)
+        return
+      }
+    }
     setIsSaving(true)
     const body = { name: form.name.trim(), email: form.email.trim() }
     if (editingId && (isAdminAccount || canResetPassword)) body.reset_password = form.reset_password
     body.employee_number = form.employee_number.trim()
     if (!isAdminAccount) {
+      body.nik = cleanNikInput(form.nik)
       body.division_id = form.division_id ? Number(form.division_id) : null
       body.department_id = form.department_id ? Number(form.department_id) : null
       body.bureau_id = form.bureau_id ? Number(form.bureau_id) : null
@@ -310,6 +320,7 @@ export function AccountListManager({
       ...emptyAccountForm(),
       name: account.name,
       employee_number: account.employee_number || '',
+      nik: cleanNikInput(account.nik || ''),
       position_title: account.position_title || '',
       last_education: account.last_education || '',
       email: account.email || '',
@@ -537,7 +548,7 @@ export function AccountListManager({
       ? departmentDivisions.get(account.department_id)
       : account.division_id
     return (
-      `${account.name} ${account.email} ${account.admin_role || ''} ${account.scope_label || ''} ${account.employee_number || ''} ${account.division_name || ''} ${account.department_name || ''} ${account.bureau_name || ''} ${account.position_title || ''}`.toLocaleLowerCase('id').includes(search.trim().toLocaleLowerCase('id'))
+      `${account.name} ${account.email} ${account.admin_role || ''} ${account.scope_label || ''} ${account.employee_number || ''} ${account.nik || ''} ${account.division_name || ''} ${account.department_name || ''} ${account.bureau_name || ''} ${account.position_title || ''}`.toLocaleLowerCase('id').includes(search.trim().toLocaleLowerCase('id'))
       && (statusFilter === 'all' || (account.is_active ? 'active' : 'inactive') === statusFilter)
       && (divisionFilter === 'all' || (accountDivision == null ? 'none' : String(accountDivision)) === divisionFilter)
     )
@@ -689,6 +700,16 @@ export function AccountListManager({
           <label><span>NIP <em>*</em></span>
             <input inputMode="numeric" maxLength={40} onChange={(event) => setForm({ ...form, employee_number: event.target.value })} required value={form.employee_number} />
           </label>
+          <label><span>NIK (opsional)</span>
+            <input
+              autoComplete="off"
+              inputMode="numeric"
+              maxLength={16}
+              onChange={(event) => setForm({ ...form, nik: cleanNikInput(event.target.value) })}
+              placeholder="Kosongkan agar diisi pelamar saat login"
+              value={form.nik}
+            />
+          </label>
           <label><span>Divisi</span>
             <SearchableSelect
               onChange={(value) => setForm((current) => ({ ...current, division_id: value, department_id: '', bureau_id: '' }))}
@@ -823,7 +844,7 @@ export function AccountListManager({
         onPageChange={setPage}
         onSearchChange={setSearch}
         search={search}
-        searchPlaceholder={isAdminAccount ? 'Cari nama atau email...' : 'Cari nama, NIP, divisi, atau jabatan...'}
+        searchPlaceholder={isAdminAccount ? 'Cari nama atau email...' : 'Cari nama, NIP, NIK, divisi, atau jabatan...'}
         onDownload={(format, context) => exportTable(format, buildAccountsExport(isAdminAccount, filteredAccounts, adminRoles), context)}
         downloadDisabled={isLoading || Boolean(loadError) || !filteredAccounts.length}
       />
@@ -852,6 +873,7 @@ export function AccountListManager({
                   </td>}
                   {!isAdminAccount && <td>
                     {account.employee_number ? <>NIP {account.employee_number}</> : <span className="admin-table-subtext">NIP belum diisi</span>}
+                    <span className="admin-table-subtext">{account.nik ? `NIK ${account.nik}` : 'NIK belum diisi'}</span>
                     <span className="admin-table-subtext">{[account.division_name, account.department_name, account.bureau_name].filter(Boolean).join(' / ') || 'Divisi/departemen belum diisi'}</span>
                     <span className="admin-table-subtext">{[account.position_title, account.last_education].filter(Boolean).join(' · ') || 'Jabatan belum diisi'}</span>
                   </td>}

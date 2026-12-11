@@ -72,7 +72,7 @@ self.addEventListener('push', (event) => {
     icon: '/icons/pwa-192.svg',
     badge: '/icons/pwa-192.svg',
     tag: payload.tag || 'talent-mobility-update',
-    renotify: false,
+    renotify: true,
   }))
 })
 

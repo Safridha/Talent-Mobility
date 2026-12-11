@@ -25,12 +25,13 @@ export function buildApplicationsExport(applications) {
       label: option.label,
       value: applications.filter((application) => application.status === option.value).length,
     })),
-    headers: ['ID lamaran', 'Nama pelamar', 'Email', 'NIP', 'Divisi asal', 'Unit asal', 'Unit tujuan', 'Pendidikan', 'Bidang studi', 'Jumlah berkas', 'Status', 'Tanggal lamaran'],
+    headers: ['ID lamaran', 'Nama pelamar', 'Email', 'NIP', 'NIK', 'Divisi asal', 'Unit asal', 'Unit tujuan', 'Pendidikan', 'Bidang studi', 'Jumlah berkas', 'Status', 'Tanggal lamaran'],
     rows: applications.map((application) => [
       application.id,
       application.applicant_name,
       application.applicant_email,
       application.employee_number,
+      application.applicant_nik || '-',
       application.origin_division || application.current_unit,
       application.origin_unit || application.current_position,
       application.target_label || application.job_title,
@@ -40,7 +41,7 @@ export function buildApplicationsExport(applications) {
       applicationStatusLabel(application.status),
       new Date(application.created_at),
     ]),
-    statusColumn: 10,
+    statusColumn: 11,
     pdf: {
       headers: ['Pelamar', 'Unit asal', 'Unit tujuan', 'Pendidikan', 'Berkas', 'Status', 'Tanggal'],
       columns: [
@@ -53,7 +54,14 @@ export function buildApplicationsExport(applications) {
         { weight: 84 },
       ],
       rows: applications.map((application) => [
-        joinLines(application.applicant_name, [application.employee_number, application.applicant_email].filter(Boolean).join('  ·  ')),
+        joinLines(
+          application.applicant_name,
+          [
+            application.employee_number ? `NIP ${application.employee_number}` : null,
+            application.applicant_nik ? `NIK ${application.applicant_nik}` : null,
+          ].filter(Boolean).join('  ·  '),
+          application.applicant_email,
+        ),
         joinLines(application.origin_division || application.current_unit || '-', application.origin_unit || application.current_position),
         splitUnitPath(application.target_label || application.job_title),
         joinLines(application.education_level || '-', application.study_field),
@@ -69,7 +77,7 @@ export function buildAccountsExport(isAdminAccount, accounts, adminRoles) {
   const statusLabel = (account) => (account.is_active ? 'Aktif' : 'Nonaktif')
   const headers = isAdminAccount
     ? ['Nama', 'Email', 'Peran', 'Lingkup organisasi', 'Izin aktif', 'Terdaftar', 'Status']
-    : ['NIP', 'Nama', 'Divisi', 'Departemen', 'Biro', 'Jabatan', 'Pendidikan', 'Email', 'Lamaran', 'Status']
+    : ['NIP', 'NIK', 'Nama', 'Divisi', 'Departemen', 'Biro', 'Jabatan', 'Pendidikan', 'Email', 'Lamaran', 'Status']
   return {
     filename: isAdminAccount ? 'akun-admin' : 'akun-pelamar',
     title: isAdminAccount ? 'Akun Admin' : 'Akun Pelamar',
@@ -89,6 +97,7 @@ export function buildAccountsExport(isAdminAccount, accounts, adminRoles) {
         ]
       : [
           account.employee_number || '-',
+          account.nik || '-',
           account.name,
           account.division_name || '-',
           account.department_name || '-',
@@ -116,7 +125,14 @@ export function buildAccountsExport(isAdminAccount, accounts, adminRoles) {
             statusLabel(account),
           ]
         : [
-            [account.name, [account.employee_number, account.email].filter(Boolean).join('  ·  ')].filter(Boolean).join('\n'),
+            [
+              account.name,
+              [
+                account.employee_number ? `NIP ${account.employee_number}` : null,
+                account.nik ? `NIK ${account.nik}` : null,
+              ].filter(Boolean).join('  ·  '),
+              account.email,
+            ].filter(Boolean).join('\n'),
             [account.division_name || '-', [account.department_name, account.bureau_name].filter(Boolean).join(' / ')].filter(Boolean).join('\n'),
             account.position_title || '-',
             account.last_education || '-',

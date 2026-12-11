@@ -738,7 +738,12 @@ pub(super) async fn reject_expired_applications(
             applicant_ids.sort_unstable();
             applicant_ids.dedup();
             for applicant_id in applicant_ids {
-                dispatch_applicant_push(pool.clone(), push_service.clone(), applicant_id);
+                dispatch_applicant_push(
+                    pool.clone(),
+                    push_service.clone(),
+                    applicant_id,
+                    "rejected".to_owned(),
+                );
             }
         }
         Err(error) => tracing::warn!(?error, "Could not reject applications of ended batches"),

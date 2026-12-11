@@ -17,7 +17,7 @@ pub(super) async fn login(
     verify_turnstile(credentials.turnstile_token.as_deref()).await?;
 
     let applicant = sqlx::query_as::<_, ApplicantRecord>(
-        "SELECT a.id, a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, a.division_id, d.name AS division_name, a.password_hash, a.must_change_password, COALESCE(a.locked_until > NOW(), FALSE) AS login_locked FROM applicants a LEFT JOIN employee_divisions d ON d.id = a.division_id WHERE a.employee_number = $1 AND a.is_active = TRUE",
+        "SELECT a.id, a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, COALESCE(a.nik, '') AS nik, a.division_id, d.name AS division_name, a.password_hash, a.must_change_password, COALESCE(a.locked_until > NOW(), FALSE) AS login_locked FROM applicants a LEFT JOIN employee_divisions d ON d.id = a.division_id WHERE a.employee_number = $1 AND a.is_active = TRUE",
     )
     .bind(&identifier)
     .fetch_optional(&state.pool)
@@ -61,6 +61,7 @@ pub(super) async fn login(
                         name: applicant.name,
                         email: applicant.email,
                         employee_number: applicant.employee_number,
+                        nik: applicant.nik,
                         division_id: applicant.division_id,
                         division_name: applicant.division_name,
                         must_change_password: applicant.must_change_password,
@@ -282,7 +283,7 @@ pub(super) async fn current_session(
     let account = authorized_account_identity(&state.pool, &headers).await?;
     if account.role == "applicant" {
         let applicant = sqlx::query_as::<_, Applicant>(
-            "SELECT a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, a.division_id, d.name AS division_name, a.must_change_password FROM applicants a LEFT JOIN employee_divisions d ON d.id = a.division_id WHERE a.id = $1 AND a.is_active = TRUE",
+            "SELECT a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, COALESCE(a.nik, '') AS nik, a.division_id, d.name AS division_name, a.must_change_password FROM applicants a LEFT JOIN employee_divisions d ON d.id = a.division_id WHERE a.id = $1 AND a.is_active = TRUE",
         )
         .bind(account.id)
         .fetch_optional(&state.pool)
@@ -388,6 +389,7 @@ pub(super) async fn get_account_profile(
         name: profile.0,
         email: profile.1,
         employee_number: profile.2,
+        nik: None,
         division_id: None,
         department_id: None,
         division_name: None,
@@ -413,31 +415,38 @@ pub(super) async fn update_account_profile(
     }
     let profile = if account.role == "applicant" {
         // Email is optional for applicants: absent keeps it, blank removes it.
+        let update_email = request.email.is_some();
         let new_email = match request.email.as_deref() {
-            Some(value) => Some(normalize_optional_email(Some(value))?),
+            Some(value) => normalize_optional_email(Some(value))?,
             None => None,
         };
-        let result = match new_email {
-            Some(email) => sqlx::query_as::<_, (String, String, String)>(
-                "UPDATE applicants SET name = $1, email = $2 WHERE id = $3 RETURNING name, COALESCE(email, ''), COALESCE(employee_number, '')",
-            )
-            .bind(name)
-            .bind(email)
-            .bind(account.id)
-            .fetch_optional(&state.pool)
-            .await,
-            None => sqlx::query_as::<_, (String, String, String)>(
-                "UPDATE applicants SET name = $1 WHERE id = $2 RETURNING name, COALESCE(email, ''), COALESCE(employee_number, '')",
-            )
-            .bind(name)
-            .bind(account.id)
-            .fetch_optional(&state.pool)
-            .await,
+        // NIK: absent keeps existing; present must be a valid 16-digit Indonesian NIK.
+        let update_nik = request.nik.is_some();
+        let new_nik = match request.nik.as_deref() {
+            Some(value) => Some(
+                normalize_optional_nik(Some(value))?
+                    .ok_or(ApiError::BadRequest("NIK wajib diisi (16 digit angka)."))?,
+            ),
+            None => None,
         };
+        let result = sqlx::query_as::<_, (String, String, String)>(
+            "UPDATE applicants SET name = $1, email = CASE WHEN $2 THEN $3 ELSE email END, nik = CASE WHEN $4 THEN $5 ELSE nik END WHERE id = $6 RETURNING name, COALESCE(email, ''), COALESCE(employee_number, '')",
+        )
+        .bind(name)
+        .bind(update_email)
+        .bind(new_email)
+        .bind(update_nik)
+        .bind(new_nik)
+        .bind(account.id)
+        .fetch_optional(&state.pool)
+        .await;
         match result {
             Ok(Some(profile)) => profile,
             Ok(None) => return Err(ApiError::Unauthorized),
             Err(error) if is_unique_violation(&error) => {
+                if unique_violation_constraint(&error) == Some("applicants_nik_unique") {
+                    return Err(ApiError::Conflict("NIK sudah digunakan akun lain."));
+                }
                 return Err(ApiError::Conflict("Email sudah digunakan akun lain."));
             }
             Err(error) => return Err(internal_error(error)),
@@ -507,6 +516,7 @@ pub(super) async fn update_account_profile(
         name: profile.0,
         email: profile.1,
         employee_number: profile.2,
+        nik: None,
         division_id: None,
         department_id: None,
         division_name: None,
@@ -522,6 +532,7 @@ type ApplicantProfileRow = (
     String,
     String,
     String,
+    Option<String>,
     Option<i64>,
     Option<i64>,
     Option<String>,
@@ -537,7 +548,7 @@ async fn build_applicant_profile_response(
     applicant_id: i64,
 ) -> Result<AccountProfileResponse, ApiError> {
     let row = sqlx::query_as::<_, ApplicantProfileRow>(
-        "SELECT applicants.name, COALESCE(applicants.email, ''), COALESCE(applicants.employee_number, ''), applicants.division_id, applicants.department_id, employee_divisions.name, employee_departments.name, applicants.bureau_id, employee_bureaus.name, applicants.position_title, applicants.last_education FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
+        "SELECT applicants.name, COALESCE(applicants.email, ''), COALESCE(applicants.employee_number, ''), applicants.nik, applicants.division_id, applicants.department_id, employee_divisions.name, employee_departments.name, applicants.bureau_id, employee_bureaus.name, applicants.position_title, applicants.last_education FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
     )
     .bind(applicant_id)
     .fetch_optional(pool)
@@ -549,14 +560,15 @@ async fn build_applicant_profile_response(
         name: row.0,
         email: row.1,
         employee_number: row.2,
-        division_id: row.3,
-        department_id: row.4,
-        division_name: row.5,
-        department_name: row.6,
-        bureau_id: row.7,
-        bureau_name: row.8,
-        position_title: row.9,
-        last_education: row.10,
+        nik: row.3,
+        division_id: row.4,
+        department_id: row.5,
+        division_name: row.6,
+        department_name: row.7,
+        bureau_id: row.8,
+        bureau_name: row.9,
+        position_title: row.10,
+        last_education: row.11,
     })
 }
 

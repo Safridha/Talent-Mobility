@@ -199,6 +199,10 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
                   <div><dt>Nama</dt><dd>{profile.name}</dd></div>
                   {hasNip && <div><dt>NIP</dt><dd>{profile.employee_number}</dd></div>}
                   <div>
+                    <dt>NIK</dt>
+                    <dd>{profile.nik || <span className="application-summary-empty">Belum diisi</span>}</dd>
+                  </div>
+                  <div>
                     <dt>Divisi</dt>
                     <dd>{profile.division_name || <span className="application-summary-empty">Belum ditetapkan</span>}</dd>
                   </div>

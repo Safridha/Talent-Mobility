@@ -1,21 +1,36 @@
 import { useState } from 'react'
-import { KeyRound, Mail } from 'lucide-react'
+import { IdCard, KeyRound, Mail } from 'lucide-react'
 import Brand from '../../components/Brand'
 import PasswordInput from '../../components/PasswordInput'
 import PasswordRequirements from '../../components/PasswordRequirements'
 import { meetsPasswordRequirements } from '../../components/passwordValidation'
+import { cleanNikInput, validateNik } from '../account/nikValidation'
 import { apiRequest } from '../../api'
+
+function accountNeedsProfileCompletion(session) {
+  const isApplicant = Boolean(session?.applicant && !session?.admin)
+  const account = session?.admin ?? session?.applicant
+  if (!account) return false
+  return !account.email || (isApplicant && !account.nik)
+}
 
 export default function FirstLoginPasswordChange({ onComplete, onLogout, session }) {
   const initialAccount = session?.admin ?? session?.applicant
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [pendingSession, setPendingSession] = useState(() => (
-    initialAccount && !initialAccount.must_change_password && !initialAccount.email ? session : null
+    initialAccount && !initialAccount.must_change_password && accountNeedsProfileCompletion(session) ? session : null
   ))
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(() => initialAccount?.email || '')
+  const [nik, setNik] = useState(() => cleanNikInput(initialAccount?.nik || ''))
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const pendingIsApplicant = Boolean(pendingSession?.applicant && !pendingSession?.admin)
+  const pendingAccount = pendingSession?.admin ?? pendingSession?.applicant
+  const needsEmail = Boolean(pendingAccount && !pendingAccount.email)
+  const needsNik = Boolean(pendingIsApplicant && pendingAccount && !pendingAccount.nik)
+  const nikCheck = validateNik(nik, { required: true })
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -40,7 +55,9 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout, session
       if (!nextSession || nextAccount?.must_change_password) {
         throw new Error('Kata sandi belum berhasil diperbarui. Silakan coba lagi.')
       }
-      if (!nextAccount?.email) {
+      if (accountNeedsProfileCompletion(nextSession)) {
+        setEmail(nextAccount?.email || '')
+        setNik(cleanNikInput(nextAccount?.nik || ''))
         setPendingSession(nextSession)
         return
       }
@@ -52,26 +69,35 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout, session
     }
   }
 
-  async function handleEmailSubmit(event) {
+  async function handleProfileSubmit(event) {
     event.preventDefault()
-    const pendingAccount = pendingSession?.admin ?? pendingSession?.applicant
     if (!pendingSession || !pendingAccount) return
-    const trimmed = email.trim()
-    if (!trimmed) {
+    const trimmedEmail = email.trim()
+    if (needsEmail && !trimmedEmail) {
       setError('Alamat Gmail wajib diisi.')
       return
+    }
+    const cleanedNik = cleanNikInput(nik)
+    if (needsNik) {
+      const check = validateNik(cleanedNik, { required: true })
+      if (!check.valid) {
+        setError(check.message)
+        return
+      }
     }
     setError('')
     setIsSubmitting(true)
     try {
+      const payload = { name: pendingAccount.name }
+      if (needsEmail) payload.email = trimmedEmail
+      if (needsNik) payload.nik = cleanedNik
       await apiRequest('/account/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ name: pendingAccount.name, email: trimmed }),
+        body: JSON.stringify(payload),
       })
       const updatedSession = await apiRequest('/session')
-      const updatedAccount = updatedSession?.admin ?? updatedSession?.applicant
-      if (!updatedAccount?.email) {
-        throw new Error('Alamat Gmail belum berhasil disimpan. Silakan coba lagi.')
+      if (!updatedSession || accountNeedsProfileCompletion(updatedSession)) {
+        throw new Error('Data profil belum berhasil disimpan. Silakan coba lagi.')
       }
       onComplete(updatedSession)
     } catch (requestError) {
@@ -98,24 +124,62 @@ export default function FirstLoginPasswordChange({ onComplete, onLogout, session
           {pendingSession ? (
             <>
               <header className="first-login-heading">
-                <span aria-hidden="true" className="first-login-icon"><Mail size={22} /></span>
+                <span aria-hidden="true" className="first-login-icon">
+                  {needsNik && !needsEmail ? <IdCard size={22} /> : <Mail size={22} />}
+                </span>
                 <div>
-                  <h1 id="first-login-title">Lengkapi alamat Gmail</h1>
-                  <p>Silakan isi alamat Gmail aktif.</p>
+                  <h1 id="first-login-title">
+                    {needsEmail && needsNik
+                      ? 'Lengkapi alamat Gmail & NIK'
+                      : needsNik
+                        ? 'Lengkapi NIK Anda'
+                        : 'Lengkapi alamat Gmail'}
+                  </h1>
+                  <p>
+                    {needsEmail && needsNik
+                      ? 'Silakan isi alamat Gmail aktif dan NIK 16 digit sesuai KTP sebelum melanjutkan.'
+                      : needsNik
+                        ? 'Untuk melengkapi data karyawan, silakan isi NIK 16 digit sesuai KTP sebelum melanjutkan.'
+                        : 'Silakan isi alamat Gmail aktif.'}
+                  </p>
                 </div>
               </header>
-              <form className="account-settings-form first-login-form" onSubmit={(event) => void handleEmailSubmit(event)}>
-                <label><span>Alamat Gmail <em>*</em></span>
-                  <input
-                    autoComplete="email"
-                    maxLength={254}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="contoh@gmail.com"
-                    required
-                    type="email"
-                    value={email}
-                  />
-                </label>
+              <form className="account-settings-form first-login-form" onSubmit={(event) => void handleProfileSubmit(event)}>
+                {needsEmail ? (
+                  <label><span>Alamat Gmail <em>*</em></span>
+                    <input
+                      autoComplete="email"
+                      maxLength={254}
+                      onChange={(event) => setEmail(event.target.value)}
+                      placeholder="contoh@gmail.com"
+                      required
+                      type="email"
+                      value={email}
+                    />
+                  </label>
+                ) : pendingAccount?.email ? (
+                  <label><span>Alamat Gmail (tersimpan)</span>
+                    <input readOnly value={pendingAccount.email} />
+                  </label>
+                ) : null}
+                {needsNik && (
+                  <label><span>NIK (16 digit KTP) <em>*</em></span>
+                    <input
+                      autoComplete="off"
+                      inputMode="numeric"
+                      maxLength={16}
+                      onChange={(event) => setNik(cleanNikInput(event.target.value))}
+                      placeholder="Contoh: 3578011508950002"
+                      required
+                      value={nik}
+                    />
+                    <span className={`account-settings-hint${nik && !nikCheck.valid ? ' error' : ''}`}>
+                      {nik
+                        ? (nikCheck.valid ? 'Format NIK valid (16/16 digit).' : `${nikCheck.message}`)
+                        : `${nik.length}/16 digit angka sesuai KTP.`}
+                    </span>
+                  </label>
+                )}
                 {error && <p className="login-error" role="alert">{error}</p>}
                 <div className="first-login-actions">
                   <button className="apply-button" disabled={isSubmitting} type="submit">

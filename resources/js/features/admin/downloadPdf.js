@@ -67,7 +67,11 @@ export async function downloadApplicantPdf(details, { statusLabel } = {}) {
   doc.setFontSize(10)
   doc.setTextColor(...MUTED)
   doc.text(
-    [details.employee_number ? `NIP ${details.employee_number}` : null, `Dikirim ${formatDate(details.created_at)}`].filter(Boolean).join('   |   '),
+    [
+      details.employee_number ? `NIP ${details.employee_number}` : null,
+      details.applicant_nik ? `NIK ${details.applicant_nik}` : null,
+      `Dikirim ${formatDate(details.created_at)}`,
+    ].filter(Boolean).join('   |   '),
     margin,
     afterName + 18,
   )
@@ -126,6 +130,7 @@ export async function downloadApplicantPdf(details, { statusLabel } = {}) {
   section('Identitas pelamar', [
     ['Nama lengkap', name],
     ['NIP', details.employee_number],
+    ['NIK', details.applicant_nik || 'Belum diisi'],
     ['Email', details.applicant_email],
   ])
   section('Asal unit dan pendidikan', [
