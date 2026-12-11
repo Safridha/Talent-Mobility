@@ -8,7 +8,7 @@ pub(super) async fn admin_list_accounts(
         .await?
         .require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let mut data = sqlx::query_as::<_, AdminApplicantAccount>(
-        "SELECT applicants.id, applicants.name, COALESCE(applicants.email, '') AS email, applicants.employee_number, applicants.nik, applicants.division_id, applicants.department_id, employee_divisions.name AS division_name, employee_departments.name AS department_name, applicants.bureau_id, employee_bureaus.name AS bureau_name, applicants.position_title, applicants.last_education, applicants.created_at::text AS created_at, COUNT(applications.id)::BIGINT AS applications_count, applicants.is_active, applicants.must_change_password, to_char(applicants.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(applicants.last_login_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_login_at, to_char(applicants.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(applicants.last_seen_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_seen_at FROM applicants LEFT JOIN applications ON applications.applicant_id = applicants.id LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id GROUP BY applicants.id, employee_divisions.id, employee_departments.id, employee_bureaus.id ORDER BY applicants.created_at DESC, applicants.id DESC",
+        "SELECT applicants.id, applicants.name, COALESCE(applicants.email, '') AS email, applicants.employee_number, applicants.nik, applicants.division_id, applicants.department_id, employee_divisions.name AS division_name, employee_departments.name AS department_name, applicants.bureau_id, COALESCE(employee_bureaus.name, applicants.bureau_name) AS bureau_name, applicants.position_title, applicants.last_education, applicants.created_at::text AS created_at, COUNT(applications.id)::BIGINT AS applications_count, applicants.is_active, applicants.must_change_password, to_char(applicants.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(applicants.last_login_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_login_at, to_char(applicants.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(applicants.last_seen_at AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z' AS last_seen_at FROM applicants LEFT JOIN applications ON applications.applicant_id = applicants.id LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id GROUP BY applicants.id, employee_divisions.id, employee_departments.id, employee_bureaus.id ORDER BY applicants.created_at DESC, applicants.id DESC",
     )
     .fetch_all(&state.pool)
     .await
@@ -75,7 +75,7 @@ pub(super) async fn admin_create_account(
     let (nik_enc, nik_hash) = state.nik_crypto.encrypt_optional(profile.nik.as_deref())?;
     let password_hash = hash_password(default_applicant_password())?;
     let id = match sqlx::query_scalar::<_, i64>(
-        "INSERT INTO applicants (name, email, password_hash, must_change_password, employee_number, nik, nik_blind_index, division_id, department_id, position_title, last_education, bureau_id) VALUES ($1, $2, $3, TRUE, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+        "INSERT INTO applicants (name, email, password_hash, must_change_password, employee_number, nik, nik_blind_index, division_id, department_id, position_title, last_education, bureau_id, bureau_name) VALUES ($1, $2, $3, TRUE, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
     )
     .bind(name)
     .bind(&email)
@@ -88,6 +88,7 @@ pub(super) async fn admin_create_account(
     .bind(&profile.position_title)
     .bind(&profile.last_education)
     .bind(profile.bureau_id)
+    .bind(&profile.bureau_name)
     .fetch_one(&mut *transaction)
     .await
     {
@@ -592,7 +593,7 @@ pub(super) async fn admin_update_account(
     let (nik_enc, nik_hash) = state.nik_crypto.encrypt_optional(profile.nik.as_deref())?;
     let result = if let Some(password) = new_password {
         let password_hash = hash_password(password)?;
-        sqlx::query("UPDATE applicants SET name = $1, email = $2, password_hash = $3, must_change_password = TRUE, failed_login_attempts = 0, locked_until = NULL, employee_number = $5, nik = $6, nik_blind_index = $7, division_id = $8, department_id = $9, position_title = $10, last_education = $11, bureau_id = $12 WHERE id = $4")
+        sqlx::query("UPDATE applicants SET name = $1, email = $2, password_hash = $3, must_change_password = TRUE, failed_login_attempts = 0, locked_until = NULL, employee_number = $5, nik = $6, nik_blind_index = $7, division_id = $8, department_id = $9, position_title = $10, last_education = $11, bureau_id = $12, bureau_name = CASE WHEN $12 IS NOT NULL THEN NULL ELSE COALESCE($13, bureau_name) END WHERE id = $4")
             .bind(name)
             .bind(&email)
             .bind(password_hash)
@@ -605,10 +606,11 @@ pub(super) async fn admin_update_account(
             .bind(&profile.position_title)
             .bind(&profile.last_education)
             .bind(profile.bureau_id)
+            .bind(&profile.bureau_name)
             .execute(&mut *transaction)
             .await
     } else {
-        sqlx::query("UPDATE applicants SET name = $1, email = $2, employee_number = $4, nik = $5, nik_blind_index = $6, division_id = $7, department_id = $8, position_title = $9, last_education = $10, bureau_id = $11 WHERE id = $3")
+        sqlx::query("UPDATE applicants SET name = $1, email = $2, employee_number = $4, nik = $5, nik_blind_index = $6, division_id = $7, department_id = $8, position_title = $9, last_education = $10, bureau_id = $11, bureau_name = CASE WHEN $11 IS NOT NULL THEN NULL ELSE COALESCE($12, bureau_name) END WHERE id = $3")
             .bind(name)
             .bind(&email)
             .bind(id)
@@ -620,6 +622,7 @@ pub(super) async fn admin_update_account(
             .bind(&profile.position_title)
             .bind(&profile.last_education)
             .bind(profile.bureau_id)
+            .bind(&profile.bureau_name)
             .execute(&mut *transaction)
             .await
     };

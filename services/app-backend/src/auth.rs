@@ -557,7 +557,7 @@ async fn build_applicant_profile_response(
     applicant_id: i64,
 ) -> Result<AccountProfileResponse, ApiError> {
     let row = sqlx::query_as::<_, ApplicantProfileRow>(
-        "SELECT applicants.name, COALESCE(applicants.email, ''), COALESCE(applicants.employee_number, ''), applicants.nik, applicants.division_id, applicants.department_id, employee_divisions.name, employee_departments.name, applicants.bureau_id, employee_bureaus.name, applicants.position_title, applicants.last_education FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
+        "SELECT applicants.name, COALESCE(applicants.email, ''), COALESCE(applicants.employee_number, ''), applicants.nik, applicants.division_id, applicants.department_id, employee_divisions.name, employee_departments.name, applicants.bureau_id, COALESCE(employee_bureaus.name, applicants.bureau_name), applicants.position_title, applicants.last_education FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
     )
     .bind(applicant_id)
     .fetch_optional(pool)
@@ -594,13 +594,14 @@ pub(super) async fn update_applicant_employee_profile(
     }
     let profile = resolve_applicant_profile(&state.pool, &input).await?;
     let updated = sqlx::query(
-        "UPDATE applicants SET position_title = $3, last_education = $4, bureau_id = $5 WHERE id = $6 AND division_id IS NOT DISTINCT FROM $1 AND department_id IS NOT DISTINCT FROM $2",
+        "UPDATE applicants SET position_title = $3, last_education = $4, bureau_id = $5, bureau_name = $6 WHERE id = $7 AND division_id IS NOT DISTINCT FROM $1 AND department_id IS NOT DISTINCT FROM $2",
     )
     .bind(profile.division_id)
     .bind(profile.department_id)
     .bind(&profile.position_title)
     .bind(&profile.last_education)
     .bind(profile.bureau_id)
+    .bind(&profile.bureau_name)
     .bind(account.id)
     .execute(&state.pool)
     .await

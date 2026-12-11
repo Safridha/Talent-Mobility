@@ -43,6 +43,7 @@ export function AccountSettingsPage({
   const [departmentId, setDepartmentId] = useState('')
   const [departmentName, setDepartmentName] = useState('')
   const [bureauId, setBureauId] = useState('')
+  const [bureauName, setBureauName] = useState('')
   const [positionTitle, setPositionTitle] = useState('')
   const [lastEducation, setLastEducation] = useState('')
   const [selectedPhoto, setSelectedPhoto] = useState(null)
@@ -75,6 +76,7 @@ export function AccountSettingsPage({
     setDepartmentId(profile.department_id ? String(profile.department_id) : '')
     setDepartmentName(profile.department_name || '')
     setBureauId(profile.bureau_id ? String(profile.bureau_id) : '')
+    setBureauName(profile.bureau_id ? '' : (profile.bureau_name || ''))
     setPositionTitle(profile.position_title || '')
     setLastEducation(profile.last_education || '')
   }
@@ -178,6 +180,7 @@ export function AccountSettingsPage({
             division_id: divisionId ? Number(divisionId) : null,
             department_id: departmentId ? Number(departmentId) : null,
             bureau_id: bureauId ? Number(bureauId) : null,
+            bureau_name: bureauId ? '' : bureauName.trim(),
             position_title: positionTitle.trim(),
             last_education: lastEducation,
           }),
@@ -429,21 +432,54 @@ export function AccountSettingsPage({
                   {departmentId && masterError && (
                     <span className="account-settings-hint error" role="alert">{masterError}</span>
                   )}
-                  {departmentId && (
-                    <label>Biro / Bengkel
-                      <SearchableSelect
-                        onChange={setBureauId}
-                        options={[
-                          { value: '', label: 'Belum diisi' },
-                          ...master.bureaus
-                            .filter((item) => String(item.department_id) === departmentId)
-                            .map((item) => ({ value: String(item.id), label: item.name })),
-                        ]}
-                        placeholder="Pilih biro / bengkel"
-                        value={bureauId}
-                      />
-                    </label>
-                  )}
+                  {departmentId && (() => {
+                    const departmentBureaus = master.bureaus.filter((item) => String(item.department_id) === departmentId)
+                    return (
+                      <>
+                        {departmentBureaus.length > 0 ? (
+                          <>
+                            <label>Biro / Bengkel (opsional)
+                              <SearchableSelect
+                                onChange={(value) => {
+                                  setBureauId(value)
+                                  if (value) setBureauName('')
+                                }}
+                                options={[
+                                  { value: '', label: 'Tulis manual / belum diisi' },
+                                  ...departmentBureaus.map((item) => ({ value: String(item.id), label: item.name })),
+                                ]}
+                                placeholder="Pilih biro / bengkel"
+                                value={bureauId}
+                              />
+                            </label>
+                            {!bureauId && (
+                              <label>Nama Biro / Bengkel (tulis manual)
+                                <input
+                                  maxLength={80}
+                                  onChange={(event) => setBureauName(event.target.value)}
+                                  placeholder="Contoh: Biro Rekayasa / Bengkel RH 04"
+                                  value={bureauName}
+                                />
+                              </label>
+                            )}
+                          </>
+                        ) : (
+                          <label>Biro / Bengkel (opsional)
+                            <input
+                              maxLength={80}
+                              onChange={(event) => {
+                                setBureauId('')
+                                setBureauName(event.target.value)
+                              }}
+                              placeholder="Contoh: Biro Rekayasa / Bengkel RH 04"
+                              value={bureauName}
+                            />
+                            <span className="account-settings-hint">Opsional. Kosongkan jika unit Anda tidak memiliki biro / bengkel.</span>
+                          </label>
+                        )}
+                      </>
+                    )
+                  })()}
                   <label>Jabatan
                     <input maxLength={200} onChange={(event) => setPositionTitle(event.target.value)} value={positionTitle} />
                   </label>

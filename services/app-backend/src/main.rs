@@ -293,6 +293,8 @@ struct ApplicantProfileInput {
     #[serde(default)]
     bureau_id: Option<i64>,
     #[serde(default)]
+    bureau_name: Option<String>,
+    #[serde(default)]
     position_title: Option<String>,
     #[serde(default)]
     last_education: Option<String>,
@@ -1398,6 +1400,7 @@ struct CleanApplicantProfile {
     division_id: Option<i64>,
     department_id: Option<i64>,
     bureau_id: Option<i64>,
+    bureau_name: Option<String>,
     position_title: Option<String>,
     last_education: Option<String>,
 }
@@ -1467,12 +1470,18 @@ async fn resolve_applicant_profile(
             ));
         }
     }
+    let bureau_name = if input.bureau_id.is_some() || input.department_id.is_none() {
+        None
+    } else {
+        clean_profile_text(&input.bureau_name, 80)?
+    };
     Ok(CleanApplicantProfile {
         employee_number: clean_profile_text(&input.employee_number, 40)?,
         nik: normalize_optional_nik(input.nik.as_deref())?,
         division_id,
         department_id: input.department_id,
         bureau_id: input.bureau_id,
+        bureau_name,
         position_title: clean_profile_text(&input.position_title, 200)?,
         last_education: clean_profile_text(&input.last_education, 80)?,
     })

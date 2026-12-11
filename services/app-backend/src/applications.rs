@@ -464,7 +464,7 @@ async fn sync_origin_from_applicant_profile(
     fields: &mut ApplicationSubmissionFields,
 ) -> Result<(), ApiError> {
     let profile = sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>)>(
-        "SELECT employee_divisions.name, employee_departments.name, employee_bureaus.name FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
+        "SELECT employee_divisions.name, employee_departments.name, COALESCE(employee_bureaus.name, applicants.bureau_name) FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
     )
     .bind(applicant_id)
     .fetch_optional(&mut **transaction)

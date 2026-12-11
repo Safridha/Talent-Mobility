@@ -64,12 +64,13 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
         (bureau) => String(bureau.department_id) === String(profile?.department_id),
       )
     : []
+  const hasBureau = Boolean(profile?.bureau_id || profile?.bureau_name)
   // Biro/Bengkel opsional dengan 3 pilihan (tidak ada, pilih dari daftar, tulis manual)
   // hanya muncul bila profil memiliki divisi dan departemen, serta belum memiliki biro/bengkel tersimpan.
-  const showBureauForm = Boolean(profile) && hasDivision && hasDepartment && !profile.bureau_id
+  const showBureauForm = Boolean(profile) && hasDivision && hasDepartment && !hasBureau
   const chosenMasterBureau = departmentBureaus.find((bureau) => String(bureau.id) === profileBureauId)
-  const selectedProfileBureau = profile?.bureau_id
-    ? profile.bureau_name
+  const selectedProfileBureau = hasBureau
+    ? (profile.bureau_name || '')
     : !showBureauForm
       ? ''
       : bureauMode === 'master'
@@ -146,14 +147,15 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
     setPendingBody(null)
     if (!body) return
     try {
-      // Only a bureau picked from the master data is saved to the profile; manual text never is.
-      if (showBureauForm && bureauMode === 'master' && profile.department_id) {
+      // Save chosen or manually entered bureau to the applicant's profile so subsequent applications reuse it automatically.
+      if (showBureauForm && profile.department_id && (bureauMode === 'master' || bureauMode === 'manual')) {
         await apiRequest('/account/employee-profile', {
           method: 'PUT',
           body: JSON.stringify({
             division_id: profile.division_id,
             department_id: profile.department_id,
-            bureau_id: Number(profileBureauId),
+            bureau_id: bureauMode === 'master' ? Number(profileBureauId) : null,
+            bureau_name: bureauMode === 'manual' ? manualBureau.trim() : '',
             position_title: profile.position_title || '',
             last_education: profile.last_education || '',
           }),
@@ -288,7 +290,7 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
                         required
                         value={manualBureau}
                       />
-                      <small className="application-form-hint">Hanya dipakai untuk lamaran ini. Input tidak disimpan di profil.</small>
+                      <small className="application-form-hint">Akan disimpan di profil Anda, jadi tidak perlu diisi lagi pada lamaran berikutnya.</small>
                     </>
                   )}
                 </fieldset>
