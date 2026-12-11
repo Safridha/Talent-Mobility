@@ -46,7 +46,7 @@ export default function ApplicationForm({ job, directTarget, session, isSubmitti
     apiRequest('/account/profile')
       .then((response) => { if (active) setProfile(response) })
       .catch((requestError) => { if (active) setProfileError(requestError.message) })
-    apiRequest('/account/employee-master')
+    apiRequest('/account/master-data')
       .then((response) => { if (active) setBureauMaster(response) })
       .catch(() => { if (active) setBureauMaster({ bureaus: [] }) })
     apiRequest('/account/documents')

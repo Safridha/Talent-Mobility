@@ -41,6 +41,7 @@ function pageNumbers(current, count) {
 }
 
 function targetKind(target) {
+  if (target.target_level === 'secretariat') return { label: 'Sekretariat Divisi', tone: 'department' }
   if (target.target_level === 'department') return { label: 'Departemen', tone: 'department' }
   return target.unit.startsWith('Bengkel') ? { label: 'Bengkel', tone: 'workshop' } : { label: 'Biro', tone: 'bureau' }
 }
@@ -254,7 +255,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
         title: department.name,
         target_department_id: department.id,
         target_bureau_id: null,
-        target_level: 'department',
+        target_level: department.is_secretariat ? 'secretariat' : 'department',
         division: division?.name || '',
         department: department.name,
         unit: '',
@@ -273,7 +274,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
           unit: `${bureau.unit_type === 'bengkel' ? 'Bengkel' : 'Biro'} - ${bureau.name}`,
           description: (bureau.description || '').trim(),
         }))
-      return [departmentTarget, ...bureauTargets]
+      return department.is_vacancy_unit ? [departmentTarget, ...bureauTargets] : bureauTargets
     })
   }, [departmentId, divisionId, organization.bureaus, organization.departments, organization.divisions, unitTarget])
   useEffect(() => { setTargetPage(1) }, [divisionId, departmentId, unitTarget])

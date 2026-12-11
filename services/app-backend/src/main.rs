@@ -41,12 +41,12 @@ mod admin_permissions;
 mod applications;
 mod auth;
 mod batches;
-mod employee_master;
 mod file_maintenance;
 mod file_store;
 mod files_cli;
 mod idempotency;
 mod jobs;
+mod master_data;
 mod nik_crypto;
 mod push;
 mod theme;
@@ -60,10 +60,10 @@ use admin_permissions::*;
 use applications::*;
 use auth::*;
 use batches::*;
-use employee_master::*;
 use file_store::{FileStore, PendingFiles};
 use idempotency::*;
 use jobs::*;
+use master_data::*;
 use nik_crypto::NikCrypto;
 use push::*;
 use turnstile::verify_turnstile;
@@ -612,27 +612,9 @@ struct AdminJobFields {
 }
 
 #[derive(Deserialize)]
-struct OrganizationNameRequest {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    description: String,
-    #[serde(default)]
-    master_department_id: Option<i64>,
-}
-
-#[derive(Deserialize)]
-struct DivisionRequest {
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    description: String,
-    #[serde(default)]
-    secretariat_name: String,
-    #[serde(default)]
-    secretariat_description: String,
-    #[serde(default)]
-    master_division_id: Option<i64>,
+struct VacancyUnitRequest {
+    is_vacancy_unit: Option<bool>,
+    description: Option<String>,
 }
 
 #[cfg(test)]
@@ -641,48 +623,12 @@ struct JobTypeNameRequest {
     name: String,
 }
 
-#[derive(Deserialize)]
-struct CreateDepartmentRequest {
-    division_id: i64,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    description: String,
-    #[serde(default)]
-    master_department_id: Option<i64>,
-}
-
-#[derive(Deserialize)]
-struct CreateBureauRequest {
-    department_id: i64,
-    name: String,
-    #[serde(default)]
-    description: String,
-    #[serde(default = "default_bureau_unit_type")]
-    unit_type: String,
-}
-
-#[derive(Deserialize)]
-struct BureauUpdateRequest {
-    name: String,
-    #[serde(default)]
-    description: String,
-    #[serde(default = "default_bureau_unit_type")]
-    unit_type: String,
-}
-
-fn default_bureau_unit_type() -> String {
-    "biro".to_owned()
-}
-
 #[derive(FromRow, Serialize)]
 struct DivisionRecord {
     id: i64,
     name: String,
     description: String,
-    secretariat_name: String,
-    secretariat_description: String,
-    master_division_id: Option<i64>,
+    is_vacancy_unit: bool,
 }
 
 #[derive(FromRow, Serialize)]
@@ -691,7 +637,8 @@ struct DepartmentRecord {
     division_id: i64,
     name: String,
     description: String,
-    master_department_id: Option<i64>,
+    is_secretariat: bool,
+    is_vacancy_unit: bool,
 }
 
 #[derive(FromRow, Serialize)]
@@ -701,6 +648,7 @@ struct BureauRecord {
     name: String,
     description: String,
     unit_type: String,
+    is_vacancy_unit: bool,
 }
 
 #[derive(Serialize)]
@@ -708,37 +656,6 @@ struct OrganizationResponse {
     divisions: Vec<DivisionRecord>,
     departments: Vec<DepartmentRecord>,
     bureaus: Vec<BureauRecord>,
-}
-
-#[derive(FromRow, Serialize)]
-struct PublicDivisionRecord {
-    id: i64,
-    name: String,
-    secretariat_name: String,
-}
-
-#[derive(FromRow, Serialize)]
-struct PublicDepartmentRecord {
-    id: i64,
-    division_id: i64,
-    name: String,
-    description: String,
-}
-
-#[derive(FromRow, Serialize)]
-struct PublicBureauRecord {
-    id: i64,
-    department_id: i64,
-    name: String,
-    description: String,
-    unit_type: String,
-}
-
-#[derive(Serialize)]
-struct PublicOrganizationResponse {
-    divisions: Vec<PublicDivisionRecord>,
-    departments: Vec<PublicDepartmentRecord>,
-    bureaus: Vec<PublicBureauRecord>,
 }
 
 #[cfg(test)]
@@ -964,10 +881,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/account/employee-profile",
             put(update_applicant_employee_profile),
         )
-        .route(
-            "/api/account/employee-master",
-            get(account_list_employee_master),
-        )
+        .route("/api/account/master-data", get(account_list_master_data))
         .route(
             "/api/account/avatar",
             get(download_account_avatar)
@@ -1016,33 +930,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/admin/accounts/import",
             post(admin_import_accounts).layer(DefaultBodyLimit::max(8 * 1024 * 1024)),
         )
+        .route("/api/admin/master-data", get(admin_list_master_data))
         .route(
-            "/api/admin/employee-master",
-            get(admin_list_employee_master),
+            "/api/admin/master-data/divisions",
+            post(admin_create_master_division),
         )
         .route(
-            "/api/admin/employee-master/divisions",
-            post(admin_create_employee_division),
+            "/api/admin/master-data/divisions/{id}",
+            put(admin_update_master_division).delete(admin_delete_master_division),
         )
         .route(
-            "/api/admin/employee-master/divisions/{id}",
-            put(admin_update_employee_division).delete(admin_delete_employee_division),
+            "/api/admin/master-data/bureaus",
+            post(admin_create_master_bureau),
         )
         .route(
-            "/api/admin/employee-master/bureaus",
-            post(admin_create_employee_bureau),
+            "/api/admin/master-data/bureaus/{id}",
+            put(admin_update_master_bureau).delete(admin_delete_master_bureau),
         )
         .route(
-            "/api/admin/employee-master/bureaus/{id}",
-            put(admin_update_employee_bureau).delete(admin_delete_employee_bureau),
+            "/api/admin/master-data/departments",
+            post(admin_create_master_department),
         )
         .route(
-            "/api/admin/employee-master/departments",
-            post(admin_create_employee_department),
-        )
-        .route(
-            "/api/admin/employee-master/departments/{id}",
-            put(admin_update_employee_department).delete(admin_delete_employee_department),
+            "/api/admin/master-data/departments/{id}",
+            put(admin_update_master_department).delete(admin_delete_master_department),
         )
         .route(
             "/api/admin/accounts/{id}",
@@ -1081,20 +992,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(admin_reset_admin_account_password),
         )
         .route("/api/admin/organization", get(admin_list_organization))
-        .route("/api/admin/divisions", post(admin_create_division))
         .route(
-            "/api/admin/divisions/{id}",
-            put(admin_update_division).delete(admin_delete_division),
-        )
-        .route("/api/admin/departments", post(admin_create_department))
-        .route(
-            "/api/admin/departments/{id}",
-            put(admin_update_department).delete(admin_delete_department),
-        )
-        .route("/api/admin/bureaus", post(admin_create_bureau))
-        .route(
-            "/api/admin/bureaus/{id}",
-            put(admin_update_bureau).delete(admin_delete_bureau),
+            "/api/admin/vacancy-units/{collection}/{id}",
+            patch(admin_update_vacancy_unit),
         )
         .route("/api/admin/applications", get(admin_list_applications))
         .route("/api/admin/notifications", get(admin_list_notifications))
@@ -1436,16 +1336,15 @@ async fn resolve_applicant_profile(
 ) -> Result<CleanApplicantProfile, ApiError> {
     let mut division_id = input.division_id;
     if let Some(department_id) = input.department_id {
-        let owner = sqlx::query_scalar::<_, i64>(
-            "SELECT division_id FROM employee_departments WHERE id = $1",
-        )
-        .bind(department_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(internal_error)?
-        .ok_or(ApiError::BadRequest(
-            "Departemen tidak ditemukan di master data.",
-        ))?;
+        let owner =
+            sqlx::query_scalar::<_, i64>("SELECT division_id FROM departments WHERE id = $1")
+                .bind(department_id)
+                .fetch_optional(pool)
+                .await
+                .map_err(internal_error)?
+                .ok_or(ApiError::BadRequest(
+                    "Departemen tidak ditemukan di master data.",
+                ))?;
         if division_id.is_some_and(|selected| selected != owner) {
             return Err(ApiError::BadRequest(
                 "Departemen tidak termasuk divisi yang dipilih.",
@@ -1453,12 +1352,11 @@ async fn resolve_applicant_profile(
         }
         division_id = Some(owner);
     } else if let Some(id) = division_id {
-        let exists =
-            sqlx::query_scalar::<_, i64>("SELECT id FROM employee_divisions WHERE id = $1")
-                .bind(id)
-                .fetch_optional(pool)
-                .await
-                .map_err(internal_error)?;
+        let exists = sqlx::query_scalar::<_, i64>("SELECT id FROM divisions WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await
+            .map_err(internal_error)?;
         if exists.is_none() {
             return Err(ApiError::BadRequest(
                 "Divisi tidak ditemukan di master data.",
@@ -1467,14 +1365,12 @@ async fn resolve_applicant_profile(
     }
     // Biro/Bengkel must belong to the chosen department.
     if let Some(bureau_id) = input.bureau_id {
-        let owner = sqlx::query_scalar::<_, i64>(
-            "SELECT department_id FROM employee_bureaus WHERE id = $1",
-        )
-        .bind(bureau_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(internal_error)?
-        .ok_or(ApiError::BadRequest("Biro tidak ditemukan di master data."))?;
+        let owner = sqlx::query_scalar::<_, i64>("SELECT department_id FROM bureaus WHERE id = $1")
+            .bind(bureau_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(internal_error)?
+            .ok_or(ApiError::BadRequest("Biro tidak ditemukan di master data."))?;
         if input.department_id != Some(owner) {
             return Err(ApiError::BadRequest(
                 "Biro tidak termasuk departemen yang dipilih.",
@@ -1533,6 +1429,7 @@ fn org_name_key(value: &str) -> String {
 struct ImportOrgCache {
     divisions: std::collections::HashMap<String, i64>,
     departments: std::collections::HashMap<(i64, String), i64>,
+    secretariats: std::collections::HashMap<i64, i64>,
     created_divisions: i64,
     created_departments: i64,
 }
@@ -1541,18 +1438,19 @@ async fn load_import_org_cache(pool: &PgPool) -> Result<ImportOrgCache, ApiError
     let mut cache = ImportOrgCache {
         divisions: Default::default(),
         departments: Default::default(),
+        secretariats: Default::default(),
         created_divisions: 0,
         created_departments: 0,
     };
-    for (id, name) in sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM employee_divisions")
+    for (id, name) in sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM divisions")
         .fetch_all(pool)
         .await
         .map_err(internal_error)?
     {
         cache.divisions.insert(org_name_key(&name), id);
     }
-    for (id, division_id, name) in sqlx::query_as::<_, (i64, i64, String)>(
-        "SELECT id, division_id, name FROM employee_departments",
+    for (id, division_id, name, is_secretariat) in sqlx::query_as::<_, (i64, i64, String, bool)>(
+        "SELECT id, division_id, name, is_secretariat FROM departments",
     )
     .fetch_all(pool)
     .await
@@ -1561,6 +1459,9 @@ async fn load_import_org_cache(pool: &PgPool) -> Result<ImportOrgCache, ApiError
         cache
             .departments
             .insert((division_id, org_name_key(&name)), id);
+        if is_secretariat {
+            cache.secretariats.insert(division_id, id);
+        }
     }
     Ok(cache)
 }
@@ -1580,7 +1481,7 @@ async fn ensure_import_org(
         Some(id) => *id,
         None => {
             let id = sqlx::query_scalar::<_, i64>(
-                "INSERT INTO employee_divisions (name) VALUES ($1) RETURNING id",
+                "INSERT INTO divisions (name) VALUES ($1) RETURNING id",
             )
             .bind(division)
             .fetch_one(&mut **transaction)
@@ -1595,18 +1496,28 @@ async fn ensure_import_org(
         return Ok((Some(division_id), None));
     };
     let department_key = (division_id, org_name_key(department));
+    let is_secretariat = department_key.1.starts_with("sekretariat ");
+    if is_secretariat {
+        if let Some(id) = cache.secretariats.get(&division_id) {
+            return Ok((Some(division_id), Some(*id)));
+        }
+    }
     let department_id = match cache.departments.get(&department_key) {
         Some(id) => *id,
         None => {
             let id = sqlx::query_scalar::<_, i64>(
-                "INSERT INTO employee_departments (division_id, name) VALUES ($1, $2) RETURNING id",
+                "INSERT INTO departments (division_id, name, is_secretariat) VALUES ($1, $2, $3) RETURNING id",
             )
             .bind(division_id)
             .bind(department)
+            .bind(is_secretariat)
             .fetch_one(&mut **transaction)
             .await
             .map_err(internal_error)?;
             cache.departments.insert(department_key, id);
+            if is_secretariat {
+                cache.secretariats.insert(division_id, id);
+            }
             cache.created_departments += 1;
             id
         }
@@ -1875,7 +1786,7 @@ mod tests {
     use super::applications::{validate_application_pdf, validate_application_status_reason};
     use super::jobs::{
         is_valid_job_status_update, validate_admin_job, validate_job_type_name,
-        validate_optional_organization_name, validate_organization_description,
+        validate_organization_description,
     };
     use super::*;
 
@@ -1990,20 +1901,20 @@ mod tests {
             nik_crypto: Arc::new(NikCrypto::for_tests()),
         };
         let division_id: i64 = sqlx::query_scalar(
-            "INSERT INTO divisions (name, description, secretariat_name, secretariat_description) VALUES ('Hierarchy Test Division', 'Division description', '', '') RETURNING id",
+            "INSERT INTO divisions (name, description, is_vacancy_unit) VALUES ('Hierarchy Test Division', 'Division description', TRUE) RETURNING id",
         )
         .fetch_one(&pool)
         .await
         .expect("test division should be created");
         let department_id: i64 = sqlx::query_scalar(
-            "INSERT INTO departments (division_id, name, description) VALUES ($1, 'Hierarchy Test Department', 'Department description') RETURNING id",
+            "INSERT INTO departments (division_id, name, description, is_vacancy_unit) VALUES ($1, 'Hierarchy Test Department', 'Department description', TRUE) RETURNING id",
         )
         .bind(division_id)
         .fetch_one(&pool)
         .await
         .expect("test department should be linked to its division");
         let bureau_id: i64 = sqlx::query_scalar(
-            "INSERT INTO bureaus (department_id, name, description, unit_type) VALUES ($1, 'Hierarchy Test Bureau', 'Bureau description', 'biro') RETURNING id",
+            "INSERT INTO bureaus (department_id, name, description, unit_type, is_vacancy_unit) VALUES ($1, 'Hierarchy Test Bureau', 'Bureau description', 'biro', TRUE) RETURNING id",
         )
         .bind(department_id)
         .fetch_one(&pool)
@@ -2298,15 +2209,11 @@ mod tests {
             Err(ApiError::BadRequest(_))
         ));
 
-        let _ = admin_create_division(
+        let _ = admin_create_master_division(
             State(state.clone()),
             super_headers.clone(),
-            Json(DivisionRequest {
+            Json(MasterDivisionRequest {
                 name: "Audit Division".to_owned(),
-                description: "Audit".to_owned(),
-                secretariat_name: "Audit Secretariat".to_owned(),
-                secretariat_description: String::new(),
-                master_division_id: None,
             }),
         )
         .await
@@ -2316,14 +2223,13 @@ mod tests {
                 .fetch_one(&state.pool)
                 .await
                 .unwrap();
-        let _ = admin_create_department(
+        let _ = admin_create_master_department(
             State(state.clone()),
             super_headers.clone(),
-            Json(CreateDepartmentRequest {
+            Json(MasterDepartmentRequest {
                 division_id,
                 name: "Audit Department".to_owned(),
-                description: String::new(),
-                master_department_id: None,
+                is_secretariat: false,
             }),
         )
         .await
@@ -2333,13 +2239,12 @@ mod tests {
                 .fetch_one(&state.pool)
                 .await
                 .unwrap();
-        let _ = admin_create_bureau(
+        let _ = admin_create_master_bureau(
             State(state.clone()),
             super_headers.clone(),
-            Json(CreateBureauRequest {
+            Json(MasterBureauRequest {
                 department_id,
                 name: "Audit Bureau".to_owned(),
-                description: String::new(),
                 unit_type: "biro".to_owned(),
             }),
         )
@@ -2350,6 +2255,24 @@ mod tests {
                 .fetch_one(&state.pool)
                 .await
                 .unwrap();
+
+        for (collection, id) in [
+            ("divisions", division_id),
+            ("departments", department_id),
+            ("bureaus", bureau_id),
+        ] {
+            let _ = admin_update_vacancy_unit(
+                State(state.clone()),
+                super_headers.clone(),
+                Path((collection.to_owned(), id)),
+                Json(VacancyUnitRequest {
+                    is_vacancy_unit: Some(true),
+                    description: Some("Audit vacancy".to_owned()),
+                }),
+            )
+            .await
+            .unwrap();
+        }
 
         let _ = admin_create_job_type(
             State(state.clone()),
@@ -2462,39 +2385,35 @@ mod tests {
         )
         .await
         .unwrap();
-        let _ = admin_update_division(
+        let _ = admin_update_master_division(
             State(state.clone()),
             super_headers.clone(),
             Path(division_id),
-            Json(DivisionRequest {
+            Json(MasterDivisionRequest {
                 name: "Audit Division Updated".to_owned(),
-                description: "Updated".to_owned(),
-                secretariat_name: "Audit Secretariat".to_owned(),
-                secretariat_description: String::new(),
-                master_division_id: None,
             }),
         )
         .await
         .unwrap();
-        let _ = admin_update_department(
+        let _ = admin_update_master_department(
             State(state.clone()),
             super_headers.clone(),
             Path(department_id),
-            Json(OrganizationNameRequest {
+            Json(MasterDepartmentRequest {
+                division_id,
                 name: "Audit Department Updated".to_owned(),
-                description: "Updated".to_owned(),
-                master_department_id: None,
+                is_secretariat: false,
             }),
         )
         .await
         .unwrap();
-        let _ = admin_update_bureau(
+        let _ = admin_update_master_bureau(
             State(state.clone()),
             super_headers.clone(),
             Path(bureau_id),
-            Json(BureauUpdateRequest {
+            Json(MasterBureauRequest {
+                department_id,
                 name: "Audit Bureau Updated".to_owned(),
-                description: "Updated".to_owned(),
                 unit_type: "biro".to_owned(),
             }),
         )
@@ -2791,8 +2710,8 @@ mod tests {
             Err(ApiError::Forbidden)
         ));
 
-        let audit_employee_division_id: i64 = sqlx::query_scalar(
-            "INSERT INTO employee_divisions (name) VALUES ('Audit Employee Division') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+        let audit_division_id: i64 = sqlx::query_scalar(
+            "INSERT INTO divisions (name) VALUES ('Audit Employee Division') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
         )
         .fetch_one(&state.pool)
         .await
@@ -2806,7 +2725,7 @@ mod tests {
                 email: Some("applicant@example.com".to_owned()),
                 profile: ApplicantProfileInput {
                     employee_number: Some("900001".to_owned()),
-                    division_id: Some(audit_employee_division_id),
+                    division_id: Some(audit_division_id),
                     ..Default::default()
                 },
             }),
@@ -3395,8 +3314,12 @@ mod tests {
             Err(ApiError::Conflict(_))
         ));
         assert!(matches!(
-            admin_delete_bureau(State(state.clone()), super_headers.clone(), Path(bureau_id),)
-                .await,
+            admin_delete_master_bureau(
+                State(state.clone()),
+                super_headers.clone(),
+                Path(bureau_id),
+            )
+            .await,
             Err(ApiError::Conflict(_))
         ));
         let kadep_id: i64 =
@@ -3615,18 +3538,12 @@ mod tests {
     }
 
     #[test]
-    fn organization_descriptions_and_secretariat_names_are_validated() {
+    fn organization_descriptions_are_validated() {
         assert_eq!(
             validate_organization_description("  Deskripsi unit  ").unwrap(),
             "Deskripsi unit"
         );
         assert!(validate_organization_description(&"x".repeat(4001)).is_err());
-        assert_eq!(
-            validate_optional_organization_name("  Sekretariat Divisi  ").unwrap(),
-            "Sekretariat Divisi"
-        );
-        assert_eq!(validate_optional_organization_name("  ").unwrap(), "");
-        assert!(validate_optional_organization_name(&"x".repeat(161)).is_err());
     }
 
     #[test]
@@ -4305,7 +4222,7 @@ mod tests {
         for name in ["Dept 1", "Dept 2", "Dept 3", "Dept 4"] {
             departments.push(
                 sqlx::query_scalar::<_, i64>(
-                    "INSERT INTO departments (division_id, name) VALUES ($1, $2) RETURNING id",
+                    "INSERT INTO departments (division_id, name, is_vacancy_unit) VALUES ($1, $2, TRUE) RETURNING id",
                 )
                 .bind(division_id)
                 .bind(name)
@@ -4314,8 +4231,8 @@ mod tests {
                 .unwrap(),
             );
         }
-        let employee_division_id: i64 = sqlx::query_scalar(
-            "INSERT INTO employee_divisions (name) VALUES ('Batch Employee Division') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+        let origin_division_id: i64 = sqlx::query_scalar(
+            "INSERT INTO divisions (name) VALUES ('Batch Employee Division') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id",
         )
         .fetch_one(&pool)
         .await
@@ -4323,7 +4240,7 @@ mod tests {
         let applicant_id: i64 = sqlx::query_scalar(
             "INSERT INTO applicants (name, email, password_hash, division_id) VALUES ('Pelamar', 'batch@example.test', 'hash', $1) RETURNING id",
         )
-        .bind(employee_division_id)
+        .bind(origin_division_id)
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -4362,7 +4279,24 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let accepted = submit(&state, &headers, departments[0]).await.unwrap();
+        let department_id = departments[0];
+        sqlx::query("UPDATE departments SET is_vacancy_unit = FALSE WHERE id = $1")
+            .bind(department_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            submit(&state, &headers, department_id).await,
+            Err(ApiError::BadRequest(_))
+        ));
+        sqlx::query(
+            "UPDATE departments SET is_vacancy_unit = TRUE, is_secretariat = TRUE WHERE id = $1",
+        )
+        .bind(department_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let accepted = submit(&state, &headers, department_id).await.unwrap();
         assert_eq!(accepted["status"], "submitted");
         let stored_batch: i64 =
             sqlx::query_scalar("SELECT batch_id FROM applications WHERE public_id = $1")

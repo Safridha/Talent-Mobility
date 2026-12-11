@@ -119,12 +119,13 @@ function UnitTree({ bureaus, departments, divisions, form, onChange, query }) {
     const divisionMatch = !needle || division.name.toLowerCase().includes(needle)
     const children = departments.filter((department) => department.division_id === division.id).map((department) => {
       const departmentMatch = divisionMatch || department.name.toLowerCase().includes(needle)
-      const items = bureaus.filter((bureau) => bureau.department_id === department.id)
+      const items = bureaus.filter((bureau) => bureau.department_id === department.id && (bureau.is_vacancy_unit || bureauIds.has(bureau.id)))
       const visible = departmentMatch ? items : items.filter((bureau) => bureau.name.toLowerCase().includes(needle))
-      return { department, bureaus: items, visibleBureaus: visible, show: departmentMatch || visible.length > 0 }
+      const selectable = department.is_vacancy_unit || departmentIds.has(department.id) || items.length > 0
+      return { department, bureaus: items, visibleBureaus: visible, show: selectable && (departmentMatch || visible.length > 0) }
     }).filter((entry) => entry.show)
     return { division, departments: children }
-  }).filter((entry) => entry.departments.length), [bureaus, departments, divisions, needle])
+  }).filter((entry) => entry.departments.length), [bureauIds, bureaus, departmentIds, departments, divisions, needle])
 
   function update(nextDepartments, nextBureaus) {
     onChange({ department_ids: [...nextDepartments], bureau_ids: [...nextBureaus] })
@@ -250,9 +251,9 @@ export default function BatchManager() {
   const deleteKey = useRef('')
   const batchesQuery = useQuery({ queryKey: queryKeys.adminBatches, queryFn: () => apiRequest('/admin/batches') })
   const organizationQuery = useQuery({ queryKey: queryKeys.adminOrganization, queryFn: () => apiRequest('/admin/organization') })
-  const employeeMasterQuery = useQuery({
-    queryKey: queryKeys.adminEmployeeMaster,
-    queryFn: () => apiRequest('/admin/employee-master'),
+  const masterDataQuery = useQuery({
+    queryKey: queryKeys.adminMasterData,
+    queryFn: () => apiRequest('/admin/master-data'),
     enabled: Boolean(form),
   })
   const batches = useMemo(() => batchesQuery.data?.data ?? [], [batchesQuery.data])
@@ -469,13 +470,13 @@ export default function BatchManager() {
                   <fieldset aria-describedby="batch-exclusions-hint" className="batch-card batch-exclusions">
                     <legend>Divisi asal yang dikecualikan</legend>
                     <p className="batch-hint" id="batch-exclusions-hint">Pelamar dari divisi yang dicentang tidak bisa melamar ke unit mana pun dalam batch ini.</p>
-                    {employeeMasterQuery.isPending ? (
+                    {masterDataQuery.isPending ? (
                       <p className="batch-hint">Memuat divisi asal pelamar...</p>
-                    ) : employeeMasterQuery.isError ? (
-                      <p className="admin-alert error" role="alert">{employeeMasterQuery.error.message}</p>
-                    ) : employeeMasterQuery.data.divisions.length ? (
+                    ) : masterDataQuery.isError ? (
+                      <p className="admin-alert error" role="alert">{masterDataQuery.error.message}</p>
+                    ) : masterDataQuery.data.divisions.length ? (
                       <div className="batch-exclusion-options">
-                        {employeeMasterQuery.data.divisions.map((division) => (
+                        {masterDataQuery.data.divisions.map((division) => (
                           <label key={division.id}>
                             <input
                               checked={form.excluded_division_ids.includes(division.id)}

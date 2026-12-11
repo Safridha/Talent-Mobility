@@ -175,17 +175,17 @@ export function AccountListManager({
   const [isGranting, setIsGranting] = useState(false)
   const divisions = organization?.divisions ?? []
   const departments = organization?.departments ?? []
-  const [employeeMaster, setEmployeeMaster] = useState({ divisions: [], departments: [], bureaus: [] })
+  const [masterData, setMasterData] = useState({ divisions: [], departments: [], bureaus: [] })
   const [isImportOpen, setIsImportOpen] = useState(false)
 
-  function loadEmployeeMaster() {
+  function loadMasterData() {
     if (isAdminAccount) return
-    apiRequest('/admin/employee-master')
-      .then((response) => setEmployeeMaster({ bureaus: [], ...response }))
+    apiRequest('/admin/master-data')
+      .then((response) => setMasterData({ bureaus: [], ...response }))
       .catch(() => {})
   }
 
-  useEffect(loadEmployeeMaster, [isAdminAccount])
+  useEffect(loadMasterData, [isAdminAccount])
 
   useEffect(() => {
     let active = true
@@ -401,8 +401,8 @@ export function AccountListManager({
 
   function findMatchingDivisionId(account) {
     if (account?.division_id) {
-      const byMasterId = divisions.find((division) => division.master_division_id === account.division_id)
-      if (byMasterId) return String(byMasterId.id)
+      const division = divisions.find((item) => item.id === account.division_id)
+      if (division) return String(division.id)
     }
     const candidates = [
       account?.division_name,
@@ -417,8 +417,8 @@ export function AccountListManager({
 
   function findMatchingDepartmentId(account) {
     if (account?.department_id) {
-      const byMasterId = departments.find((department) => department.master_department_id === account.department_id)
-      if (byMasterId) return String(byMasterId.id)
+      const department = departments.find((item) => item.id === account.department_id)
+      if (department) return String(department.id)
     }
     const matchedDivId = findMatchingDivisionId(account)
     const scopedDepartments = matchedDivId
@@ -625,7 +625,7 @@ export function AccountListManager({
     }
   }
 
-  const divisionOptions = isAdminAccount ? divisions : employeeMaster.divisions
+  const divisionOptions = isAdminAccount ? divisions : masterData.divisions
   const departmentDivisions = new Map(departments.map(({ id, division_id }) => [id, division_id]))
   const filteredAccounts = accounts.filter((account) => {
     const accountDivision = isAdminAccount && account.admin_role === 'department_head'
@@ -797,7 +797,7 @@ export function AccountListManager({
           <label><span>Divisi</span>
             <SearchableSelect
               onChange={(value) => setForm((current) => ({ ...current, division_id: value, department_id: '', bureau_id: '' }))}
-              options={[{ value: '', label: 'Tanpa divisi' }, ...employeeMaster.divisions.map((item) => ({ value: String(item.id), label: item.name }))]}
+              options={[{ value: '', label: 'Tanpa divisi' }, ...masterData.divisions.map((item) => ({ value: String(item.id), label: item.name }))]}
               placeholder="Pilih divisi"
               value={form.division_id}
             />
@@ -808,7 +808,7 @@ export function AccountListManager({
                 onChange={(value) => setForm((current) => ({ ...current, department_id: value, bureau_id: '' }))}
                 options={[
                   { value: '', label: 'Tanpa departemen' },
-                  ...employeeMaster.departments
+                  ...masterData.departments
                     .filter((item) => String(item.division_id) === String(form.division_id))
                     .map((item) => ({ value: String(item.id), label: item.name })),
                 ]}
@@ -823,7 +823,7 @@ export function AccountListManager({
                 onChange={(value) => setForm((current) => ({ ...current, bureau_id: value }))}
                 options={[
                   { value: '', label: 'Tanpa biro / bengkel' },
-                  ...employeeMaster.bureaus
+                  ...masterData.bureaus
                     .filter((item) => String(item.department_id) === String(form.department_id))
                     .map((item) => ({ value: String(item.id), label: item.name })),
                 ]}
@@ -1039,7 +1039,7 @@ export function AccountListManager({
       {isImportOpen && (
         <ApplicantImportDialog
           onClose={() => setIsImportOpen(false)}
-          onImported={() => { refreshAccounts(); loadEmployeeMaster() }}
+          onImported={() => { refreshAccounts(); loadMasterData() }}
         />
       )}
       {openActionMenu && (

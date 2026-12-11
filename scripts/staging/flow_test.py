@@ -137,13 +137,13 @@ expect('admin login', admin.login(*ADMIN), 200)
 
 # ---------- struktur organisasi + pelamar uji ----------
 div = int(sql("INSERT INTO divisions (name) VALUES ('Divisi Uji') RETURNING id"))
-dept_a = int(sql(f"INSERT INTO departments (division_id, name) VALUES ({div}, 'Dept A (buka)') RETURNING id"))
-dept_b = int(sql(f"INSERT INTO departments (division_id, name) VALUES ({div}, 'Dept B (tutup)') RETURNING id"))
-dept_c = int(sql(f"INSERT INTO departments (division_id, name) VALUES ({div}, 'Dept C (punya biro)') RETURNING id"))
+dept_a = int(sql(f"INSERT INTO departments (division_id, name, is_vacancy_unit) VALUES ({div}, 'Dept A (buka)', TRUE) RETURNING id"))
+dept_b = int(sql(f"INSERT INTO departments (division_id, name, is_vacancy_unit) VALUES ({div}, 'Dept B (tutup)', TRUE) RETURNING id"))
+dept_c = int(sql(f"INSERT INTO departments (division_id, name, is_vacancy_unit) VALUES ({div}, 'Dept C (punya biro)', TRUE) RETURNING id"))
 bur1 = int(sql(f"INSERT INTO bureaus (department_id, name, unit_type) VALUES ({dept_c}, 'Biro Satu', 'biro') RETURNING id"))
 bur2 = int(sql(f"INSERT INTO bureaus (department_id, name, unit_type) VALUES ({dept_c}, 'Bengkel Dua', 'bengkel') RETURNING id"))
 
-emp_div = int(sql("INSERT INTO employee_divisions (name) VALUES ('Divisi Asal Uji') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id"))
+emp_div = int(sql("INSERT INTO divisions (name) VALUES ('Divisi Asal Uji') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id"))
 applicants = {}
 for index in range(1, 5):
     nip = f'9000{index}'

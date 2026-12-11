@@ -17,7 +17,7 @@ pub(super) async fn login(
     verify_turnstile(credentials.turnstile_token.as_deref()).await?;
 
     let applicant = sqlx::query_as::<_, ApplicantRecord>(
-        "SELECT a.id, a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, COALESCE(a.nik, '') AS nik, a.division_id, d.name AS division_name, a.password_hash, a.must_change_password, COALESCE(a.locked_until > NOW(), FALSE) AS login_locked FROM applicants a LEFT JOIN employee_divisions d ON d.id = a.division_id WHERE a.employee_number = $1 AND a.is_active = TRUE",
+        "SELECT a.id, a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, COALESCE(a.nik, '') AS nik, a.division_id, d.name AS division_name, a.password_hash, a.must_change_password, COALESCE(a.locked_until > NOW(), FALSE) AS login_locked FROM applicants a LEFT JOIN divisions d ON d.id = a.division_id WHERE a.employee_number = $1 AND a.is_active = TRUE",
     )
     .bind(&identifier)
     .fetch_optional(&state.pool)
@@ -284,7 +284,7 @@ pub(super) async fn current_session(
     let account = authorized_account_identity(&state.pool, &headers).await?;
     if account.role == "applicant" {
         let mut applicant = sqlx::query_as::<_, Applicant>(
-            "SELECT a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, COALESCE(a.nik, '') AS nik, a.division_id, d.name AS division_name, a.must_change_password FROM applicants a LEFT JOIN employee_divisions d ON d.id = a.division_id WHERE a.id = $1 AND a.is_active = TRUE",
+            "SELECT a.name, COALESCE(a.email, '') AS email, COALESCE(a.employee_number, '') AS employee_number, COALESCE(a.nik, '') AS nik, a.division_id, d.name AS division_name, a.must_change_password FROM applicants a LEFT JOIN divisions d ON d.id = a.division_id WHERE a.id = $1 AND a.is_active = TRUE",
         )
         .bind(account.id)
         .fetch_optional(&state.pool)
@@ -557,7 +557,7 @@ async fn build_applicant_profile_response(
     applicant_id: i64,
 ) -> Result<AccountProfileResponse, ApiError> {
     let row = sqlx::query_as::<_, ApplicantProfileRow>(
-        "SELECT applicants.name, COALESCE(applicants.email, ''), COALESCE(applicants.employee_number, ''), applicants.nik, applicants.division_id, applicants.department_id, employee_divisions.name, employee_departments.name, applicants.bureau_id, COALESCE(employee_bureaus.name, applicants.bureau_name), applicants.position_title, applicants.last_education FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
+        "SELECT applicants.name, COALESCE(applicants.email, ''), COALESCE(applicants.employee_number, ''), applicants.nik, applicants.division_id, applicants.department_id, divisions.name, departments.name, applicants.bureau_id, COALESCE(bureaus.name, applicants.bureau_name), applicants.position_title, applicants.last_education FROM applicants LEFT JOIN divisions ON divisions.id = applicants.division_id LEFT JOIN departments ON departments.id = applicants.department_id LEFT JOIN bureaus ON bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
     )
     .bind(applicant_id)
     .fetch_optional(pool)

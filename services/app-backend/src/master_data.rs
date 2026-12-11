@@ -1,20 +1,23 @@
 use super::*;
 
 #[derive(Deserialize)]
-pub(super) struct EmployeeDivisionRequest {
-    name: String,
+pub(super) struct MasterDivisionRequest {
+    pub(super) name: String,
 }
 
 #[derive(Deserialize)]
-pub(super) struct EmployeeDepartmentRequest {
-    division_id: i64,
-    name: String,
+pub(super) struct MasterDepartmentRequest {
+    pub(super) division_id: i64,
+    pub(super) name: String,
+    #[serde(default)]
+    pub(super) is_secretariat: bool,
 }
 
 #[derive(Deserialize)]
-pub(super) struct EmployeeBureauRequest {
-    department_id: i64,
-    name: String,
+pub(super) struct MasterBureauRequest {
+    pub(super) department_id: i64,
+    pub(super) name: String,
+    pub(super) unit_type: String,
 }
 
 fn master_name(value: &str) -> Result<String, ApiError> {
@@ -41,56 +44,54 @@ fn master_write_error(
     }
 }
 
-pub(super) async fn admin_list_employee_master(
+pub(super) async fn admin_list_master_data(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     authorized_operational_admin(&state.pool, &headers)
         .await?
         .require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
-    let divisions = sqlx::query_as::<_, (i64, String, i64)>(
-        "SELECT employee_divisions.id, employee_divisions.name, (SELECT COUNT(*) FROM applicants WHERE applicants.division_id = employee_divisions.id)::BIGINT FROM employee_divisions ORDER BY lower(employee_divisions.name)",
+    let divisions = sqlx::query_as::<_, (i64, String, i64, bool)>(
+        "SELECT divisions.id, divisions.name, (SELECT COUNT(*) FROM applicants WHERE applicants.division_id = divisions.id)::BIGINT, divisions.is_vacancy_unit FROM divisions ORDER BY lower(divisions.name)",
     )
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
-    let departments = sqlx::query_as::<_, (i64, i64, String, i64)>(
-        "SELECT employee_departments.id, employee_departments.division_id, employee_departments.name, (SELECT COUNT(*) FROM applicants WHERE applicants.department_id = employee_departments.id)::BIGINT FROM employee_departments ORDER BY lower(employee_departments.name)",
+    let departments = sqlx::query_as::<_, (i64, i64, String, i64, bool, bool)>(
+        "SELECT departments.id, departments.division_id, departments.name, (SELECT COUNT(*) FROM applicants WHERE applicants.department_id = departments.id)::BIGINT, departments.is_vacancy_unit, departments.is_secretariat FROM departments ORDER BY lower(departments.name)",
     )
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
-    let bureaus = sqlx::query_as::<_, (i64, i64, String, i64)>(
-        "SELECT employee_bureaus.id, employee_bureaus.department_id, employee_bureaus.name, (SELECT COUNT(*) FROM applicants WHERE applicants.bureau_id = employee_bureaus.id)::BIGINT FROM employee_bureaus ORDER BY lower(employee_bureaus.name)",
+    let bureaus = sqlx::query_as::<_, (i64, i64, String, i64, bool, String)>(
+        "SELECT bureaus.id, bureaus.department_id, bureaus.name, (SELECT COUNT(*) FROM applicants WHERE applicants.bureau_id = bureaus.id)::BIGINT, bureaus.is_vacancy_unit, bureaus.unit_type FROM bureaus ORDER BY lower(bureaus.name)",
     )
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
     Ok(Json(json!({
-        "divisions": divisions.iter().map(|(id, name, accounts)| json!({ "id": id, "name": name, "accounts_count": accounts })).collect::<Vec<_>>(),
-        "departments": departments.iter().map(|(id, division_id, name, accounts)| json!({ "id": id, "division_id": division_id, "name": name, "accounts_count": accounts })).collect::<Vec<_>>(),
-        "bureaus": bureaus.iter().map(|(id, department_id, name, accounts)| json!({ "id": id, "department_id": department_id, "name": name, "accounts_count": accounts })).collect::<Vec<_>>(),
+        "divisions": divisions.iter().map(|(id, name, accounts, active)| json!({ "id": id, "name": name, "accounts_count": accounts, "is_vacancy_unit": active })).collect::<Vec<_>>(),
+        "departments": departments.iter().map(|(id, division_id, name, accounts, active, secretariat)| json!({ "id": id, "division_id": division_id, "name": name, "accounts_count": accounts, "is_vacancy_unit": active, "is_secretariat": secretariat })).collect::<Vec<_>>(),
+        "bureaus": bureaus.iter().map(|(id, department_id, name, accounts, active, unit_type)| json!({ "id": id, "department_id": department_id, "name": name, "accounts_count": accounts, "is_vacancy_unit": active, "unit_type": unit_type })).collect::<Vec<_>>(),
     })))
 }
 
-pub(super) async fn admin_create_employee_division(
+pub(super) async fn admin_create_master_division(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(request): Json<EmployeeDivisionRequest>,
+    Json(request): Json<MasterDivisionRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let admin = authorized_operational_admin(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let name = master_name(&request.name)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO employee_divisions (name) VALUES ($1) RETURNING id",
-    )
-    .bind(&name)
-    .fetch_one(&mut *transaction)
-    .await
-    .map_err(|error| {
-        master_write_error(error, "Divisi sudah ada.", "Divisi tidak dapat disimpan.")
-    })?;
+    let id = sqlx::query_scalar::<_, i64>("INSERT INTO divisions (name) VALUES ($1) RETURNING id")
+        .bind(&name)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(|error| {
+            master_write_error(error, "Divisi sudah ada.", "Divisi tidak dapat disimpan.")
+        })?;
     record_admin_audit(
         &mut transaction,
         admin.id,
@@ -105,17 +106,17 @@ pub(super) async fn admin_create_employee_division(
     Ok(Json(json!({ "message": "Divisi ditambahkan.", "id": id })))
 }
 
-pub(super) async fn admin_update_employee_division(
+pub(super) async fn admin_update_master_division(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
-    Json(request): Json<EmployeeDivisionRequest>,
+    Json(request): Json<MasterDivisionRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let admin = authorized_operational_admin(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let name = master_name(&request.name)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let result = sqlx::query("UPDATE employee_divisions SET name = $1 WHERE id = $2")
+    let result = sqlx::query("UPDATE divisions SET name = $1 WHERE id = $2")
         .bind(&name)
         .bind(id)
         .execute(&mut *transaction)
@@ -130,26 +131,12 @@ pub(super) async fn admin_update_employee_division(
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Divisi tidak ditemukan."));
     }
-    sqlx::query("UPDATE divisions SET name = $1 WHERE master_division_id = $2")
+    sqlx::query("UPDATE job_postings SET division = $1 WHERE division_id = $2")
         .bind(&name)
         .bind(id)
         .execute(&mut *transaction)
         .await
-        .map_err(|error| {
-            master_write_error(
-                error,
-                "Nama divisi sudah digunakan pada Lowongan.",
-                "Divisi tidak dapat disinkronkan ke Lowongan.",
-            )
-        })?;
-    sqlx::query(
-        "UPDATE job_postings SET division = $1 WHERE division_id IN (SELECT id FROM divisions WHERE master_division_id = $2)",
-    )
-    .bind(&name)
-    .bind(id)
-    .execute(&mut *transaction)
-    .await
-    .map_err(internal_error)?;
+        .map_err(internal_error)?;
     record_admin_audit(
         &mut transaction,
         admin.id,
@@ -164,7 +151,7 @@ pub(super) async fn admin_update_employee_division(
     Ok(Json(json!({ "message": "Divisi diperbarui." })))
 }
 
-pub(super) async fn admin_delete_employee_division(
+pub(super) async fn admin_delete_master_division(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
@@ -172,7 +159,7 @@ pub(super) async fn admin_delete_employee_division(
     let admin = authorized_operational_admin(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let result = sqlx::query("DELETE FROM employee_divisions WHERE id = $1")
+    let result = sqlx::query("DELETE FROM divisions WHERE id = $1 AND NOT is_vacancy_unit")
         .bind(id)
         .execute(&mut *transaction)
         .await
@@ -184,7 +171,18 @@ pub(super) async fn admin_delete_employee_division(
             )
         })?;
     if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound("Divisi tidak ditemukan."));
+        return if sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM divisions WHERE id = $1)",
+        )
+        .bind(id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(internal_error)?
+        {
+            Err(ApiError::Conflict("Divisi masih aktif di Lowongan."))
+        } else {
+            Err(ApiError::NotFound("Divisi tidak ditemukan."))
+        };
     }
     record_admin_audit(
         &mut transaction,
@@ -200,20 +198,21 @@ pub(super) async fn admin_delete_employee_division(
     Ok(Json(json!({ "message": "Divisi dihapus." })))
 }
 
-pub(super) async fn admin_create_employee_department(
+pub(super) async fn admin_create_master_department(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(request): Json<EmployeeDepartmentRequest>,
+    Json(request): Json<MasterDepartmentRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let admin = authorized_operational_admin(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let name = master_name(&request.name)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
     let id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO employee_departments (division_id, name) VALUES ($1, $2) RETURNING id",
+        "INSERT INTO departments (division_id, name, is_secretariat) VALUES ($1, $2, $3) RETURNING id",
     )
     .bind(request.division_id)
     .bind(&name)
+    .bind(request.is_secretariat)
     .fetch_one(&mut *transaction)
     .await
     .map_err(|error| {
@@ -239,18 +238,18 @@ pub(super) async fn admin_create_employee_department(
     ))
 }
 
-pub(super) async fn admin_update_employee_department(
+pub(super) async fn admin_update_master_department(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
-    Json(request): Json<EmployeeDepartmentRequest>,
+    Json(request): Json<MasterDepartmentRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let admin = authorized_operational_admin(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let name = master_name(&request.name)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
     let result =
-        sqlx::query("UPDATE employee_departments SET name = $1, division_id = $2 WHERE id = $3")
+        sqlx::query("UPDATE departments SET name = $1, division_id = $2 WHERE id = $3 AND (division_id = $2 OR NOT EXISTS (SELECT 1 FROM admins WHERE department_id = $3))")
             .bind(&name)
             .bind(request.division_id)
             .bind(id)
@@ -264,22 +263,23 @@ pub(super) async fn admin_update_employee_department(
                 )
             })?;
     if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound("Departemen tidak ditemukan."));
-    }
-    sqlx::query("UPDATE departments SET name = $1 WHERE master_department_id = $2")
-        .bind(&name)
+        return if sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM departments WHERE id = $1)",
+        )
         .bind(id)
-        .execute(&mut *transaction)
+        .fetch_one(&mut *transaction)
         .await
-        .map_err(|error| {
-            master_write_error(
-                error,
-                "Nama departemen sudah digunakan pada Lowongan.",
-                "Departemen tidak dapat disinkronkan ke Lowongan.",
-            )
-        })?;
+        .map_err(internal_error)?
+        {
+            Err(ApiError::Conflict(
+                "Departemen masih menjadi wilayah akses admin.",
+            ))
+        } else {
+            Err(ApiError::NotFound("Departemen tidak ditemukan."))
+        };
+    }
     sqlx::query(
-        "UPDATE job_postings SET department = $1 WHERE department_id IN (SELECT id FROM departments WHERE master_department_id = $2)",
+        "UPDATE job_postings SET department = CASE WHEN target_level = 'secretariat' THEN department ELSE $1 END, unit = CASE WHEN target_level = 'secretariat' THEN $1 ELSE unit END WHERE department_id = $2",
     )
     .bind(&name)
     .bind(id)
@@ -300,7 +300,7 @@ pub(super) async fn admin_update_employee_department(
     Ok(Json(json!({ "message": "Departemen diperbarui." })))
 }
 
-pub(super) async fn admin_delete_employee_department(
+pub(super) async fn admin_delete_master_department(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
@@ -308,7 +308,7 @@ pub(super) async fn admin_delete_employee_department(
     let admin = authorized_operational_admin(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let result = sqlx::query("DELETE FROM employee_departments WHERE id = $1")
+    let result = sqlx::query("DELETE FROM departments WHERE id = $1 AND NOT is_vacancy_unit")
         .bind(id)
         .execute(&mut *transaction)
         .await
@@ -320,7 +320,18 @@ pub(super) async fn admin_delete_employee_department(
             )
         })?;
     if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound("Departemen tidak ditemukan."));
+        return if sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM departments WHERE id = $1)",
+        )
+        .bind(id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(internal_error)?
+        {
+            Err(ApiError::Conflict("Departemen masih aktif di Lowongan."))
+        } else {
+            Err(ApiError::NotFound("Departemen tidak ditemukan."))
+        };
     }
     record_admin_audit(
         &mut transaction,
@@ -337,7 +348,7 @@ pub(super) async fn admin_delete_employee_department(
 }
 
 /// Divisi/Departemen choices for an applicant editing their own roster details.
-pub(super) async fn account_list_employee_master(
+pub(super) async fn account_list_master_data(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
@@ -345,20 +356,19 @@ pub(super) async fn account_list_employee_master(
     if account.role != "applicant" {
         return Err(ApiError::Forbidden);
     }
-    let divisions = sqlx::query_as::<_, (i64, String)>(
-        "SELECT id, name FROM employee_divisions ORDER BY lower(name)",
-    )
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal_error)?;
+    let divisions =
+        sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM divisions ORDER BY lower(name)")
+            .fetch_all(&state.pool)
+            .await
+            .map_err(internal_error)?;
     let departments = sqlx::query_as::<_, (i64, i64, String)>(
-        "SELECT id, division_id, name FROM employee_departments ORDER BY lower(name)",
+        "SELECT id, division_id, name FROM departments ORDER BY lower(name)",
     )
     .fetch_all(&state.pool)
     .await
     .map_err(internal_error)?;
     let bureaus = sqlx::query_as::<_, (i64, i64, String)>(
-        "SELECT id, department_id, name FROM employee_bureaus ORDER BY lower(name)",
+        "SELECT id, department_id, name FROM bureaus ORDER BY lower(name)",
     )
     .fetch_all(&state.pool)
     .await
@@ -370,20 +380,22 @@ pub(super) async fn account_list_employee_master(
     })))
 }
 
-pub(super) async fn admin_create_employee_bureau(
+pub(super) async fn admin_create_master_bureau(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(request): Json<EmployeeBureauRequest>,
+    Json(request): Json<MasterBureauRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let admin = authorized_operational_admin(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let name = master_name(&request.name)?;
+    let unit_type = validate_bureau_unit_type(&request.unit_type)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
     let id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO employee_bureaus (department_id, name) VALUES ($1, $2) RETURNING id",
+        "INSERT INTO bureaus (department_id, name, unit_type) VALUES ($1, $2, $3) RETURNING id",
     )
     .bind(request.department_id)
     .bind(&name)
+    .bind(unit_type)
     .fetch_one(&mut *transaction)
     .await
     .map_err(|error| {
@@ -407,33 +419,42 @@ pub(super) async fn admin_create_employee_bureau(
     Ok(Json(json!({ "message": "Biro ditambahkan.", "id": id })))
 }
 
-pub(super) async fn admin_update_employee_bureau(
+pub(super) async fn admin_update_master_bureau(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
-    Json(request): Json<EmployeeBureauRequest>,
+    Json(request): Json<MasterBureauRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let admin = authorized_operational_admin(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let name = master_name(&request.name)?;
+    let unit_type = validate_bureau_unit_type(&request.unit_type)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let result =
-        sqlx::query("UPDATE employee_bureaus SET name = $1, department_id = $2 WHERE id = $3")
-            .bind(&name)
-            .bind(request.department_id)
-            .bind(id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|error| {
-                master_write_error(
-                    error,
-                    "Biro dengan nama itu sudah ada di departemen tersebut.",
-                    "Biro masih dipakai akun pelamar, departemennya tidak dapat dipindahkan.",
-                )
-            })?;
+    let result = sqlx::query(
+        "UPDATE bureaus SET name = $1, department_id = $2, unit_type = $4 WHERE id = $3",
+    )
+    .bind(&name)
+    .bind(request.department_id)
+    .bind(id)
+    .bind(unit_type)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| {
+        master_write_error(
+            error,
+            "Biro dengan nama itu sudah ada di departemen tersebut.",
+            "Biro masih dipakai akun pelamar, departemennya tidak dapat dipindahkan.",
+        )
+    })?;
     if result.rows_affected() == 0 {
         return Err(ApiError::NotFound("Biro tidak ditemukan."));
     }
+    sqlx::query("UPDATE job_postings SET unit = $1 WHERE bureau_id = $2")
+        .bind(&name)
+        .bind(id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
     record_admin_audit(
         &mut transaction,
         admin.id,
@@ -448,7 +469,7 @@ pub(super) async fn admin_update_employee_bureau(
     Ok(Json(json!({ "message": "Biro diperbarui." })))
 }
 
-pub(super) async fn admin_delete_employee_bureau(
+pub(super) async fn admin_delete_master_bureau(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<i64>,
@@ -456,7 +477,7 @@ pub(super) async fn admin_delete_employee_bureau(
     let admin = authorized_operational_admin(&state.pool, &headers).await?;
     admin.require_permission(APPLICANT_ACCOUNTS_MANAGE)?;
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
-    let result = sqlx::query("DELETE FROM employee_bureaus WHERE id = $1")
+    let result = sqlx::query("DELETE FROM bureaus WHERE id = $1 AND NOT is_vacancy_unit")
         .bind(id)
         .execute(&mut *transaction)
         .await
@@ -464,7 +485,20 @@ pub(super) async fn admin_delete_employee_bureau(
             master_write_error(error, "Biro sudah ada.", "Biro masih dipakai akun pelamar.")
         })?;
     if result.rows_affected() == 0 {
-        return Err(ApiError::NotFound("Biro tidak ditemukan."));
+        return if sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM bureaus WHERE id = $1)",
+        )
+        .bind(id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(internal_error)?
+        {
+            Err(ApiError::Conflict(
+                "Biro / bengkel masih aktif di Lowongan.",
+            ))
+        } else {
+            Err(ApiError::NotFound("Biro / bengkel tidak ditemukan."))
+        };
     }
     record_admin_audit(
         &mut transaction,

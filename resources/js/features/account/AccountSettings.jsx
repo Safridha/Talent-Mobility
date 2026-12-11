@@ -85,7 +85,7 @@ export function AccountSettingsPage({
   useEffect(() => {
     if (!isApplicant) return undefined
     let active = true
-    apiRequest('/account/employee-master')
+    apiRequest('/account/master-data')
       .then((response) => { if (active) setMaster({ bureaus: [], ...response }) })
       .catch(() => { if (active) setMasterError('Daftar biro / bengkel belum dapat dimuat. Muat ulang halaman; jika masih gagal, hubungi administrator.') })
     apiRequest('/account/documents')

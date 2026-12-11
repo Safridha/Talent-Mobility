@@ -1,6 +1,87 @@
 #![cfg(feature = "postgres-migration-tests")]
 
+use sqlx::migrate::Migrator;
 use sqlx::PgPool;
+use std::borrow::Cow;
+
+#[sqlx::test(migrations = false)]
+async fn organization_upgrade_remaps_roster_ids_and_preserves_vacancy_scopes(pool: PgPool) {
+    let migrations = sqlx::migrate!("./migrations");
+    Migrator {
+        migrations: Cow::Owned(
+            migrations
+                .iter()
+                .filter(|item| item.version < 60)
+                .cloned()
+                .collect(),
+        ),
+        ..Migrator::DEFAULT
+    }
+    .run(&pool)
+    .await
+    .unwrap();
+
+    sqlx::raw_sql(
+        "INSERT INTO employee_divisions (id, name) VALUES (9102, 'Divisi Uji'), (9101, 'Divisi Asal Saja');
+         INSERT INTO divisions (id, name, master_division_id, secretariat_name, secretariat_description)
+             VALUES (9101, 'Divisi Uji', 9102, 'Sekretariat Divisi Uji', 'Deskripsi sekretariat');
+         INSERT INTO employee_departments (id, division_id, name)
+             VALUES (9202, 9102, 'Departemen Uji'), (9203, 9102, 'Sekretariat Divisi Uji');
+         INSERT INTO departments (id, division_id, name, master_department_id)
+             VALUES (9201, 9101, 'Departemen Uji', 9202);
+         INSERT INTO employee_bureaus (id, department_id, name)
+             VALUES (9302, 9202, 'Bengkel Uji'), (9303, 9202, 'Biro Asal Saja');
+         INSERT INTO bureaus (id, department_id, name, description, unit_type)
+             VALUES (9301, 9201, 'Bengkel Uji', 'Deskripsi bengkel', 'bengkel');
+         INSERT INTO applicants (id, name, password_hash, division_id, department_id, bureau_id)
+             VALUES (9401, 'Pelamar Bengkel', 'hash', 9102, 9202, 9302),
+                    (9402, 'Pelamar Sekretariat', 'hash', 9102, 9203, NULL);
+         INSERT INTO admins (id, name, password_hash, admin_role, division_id, department_id)
+             VALUES (9501, 'Kepala Divisi', 'hash', 'division_head', 9101, NULL),
+                    (9502, 'Kepala Departemen', 'hash', 'department_head', NULL, 9201);
+         INSERT INTO job_postings (id, title, division, department, unit, location, quota, posted,
+                                  job_type_id, summary, target_level, division_id)
+         SELECT 'SECRETARIAT-UPGRADE', 'Sekretariat', 'Divisi Uji', '', 'Sekretariat Divisi Uji',
+                'Surabaya', 1, '', min(id), '', 'secretariat', 9101 FROM job_types;
+         INSERT INTO applications (id, applicant_id, job_id, batch_id)
+         SELECT 9601, 9402, 'SECRETARIAT-UPGRADE', min(id) FROM application_batches;
+         INSERT INTO application_batch_departments (batch_id, department_id)
+         SELECT min(id), 9201 FROM application_batches;
+         INSERT INTO application_batch_bureaus (batch_id, bureau_id)
+         SELECT min(id), 9301 FROM application_batches;
+         INSERT INTO application_batch_excluded_divisions (batch_id, employee_division_id)
+         SELECT b.id, e.id FROM application_batches b CROSS JOIN employee_divisions e WHERE e.id IN (9101, 9102);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    migrations.run(&pool).await.unwrap();
+
+    let checks: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT 'merged roster path', EXISTS (SELECT 1 FROM applicants WHERE id = 9401 AND (division_id, department_id, bureau_id) = (9101, 9201, 9301))
+         UNION ALL SELECT 'merged bureau metadata', EXISTS (SELECT 1 FROM bureaus WHERE id = 9301 AND is_vacancy_unit AND unit_type = 'bengkel' AND description = 'Deskripsi bengkel')
+         UNION ALL SELECT 'inactive roster-only bureau', EXISTS (SELECT 1 FROM bureaus WHERE department_id = 9201 AND name = 'Biro Asal Saja' AND NOT is_vacancy_unit)
+         UNION ALL SELECT 'head scopes', (SELECT count(*) = 2 FROM admins WHERE (id = 9501 AND division_id = 9101) OR (id = 9502 AND department_id = 9201))
+         UNION ALL SELECT 'batch targets', EXISTS (SELECT 1 FROM application_batch_departments WHERE department_id = 9201) AND EXISTS (SELECT 1 FROM application_batch_bureaus WHERE bureau_id = 9301)
+         UNION ALL SELECT 'batch exclusions', (SELECT count(*) = 2 FROM application_batch_excluded_divisions e JOIN divisions d ON d.id = e.division_id WHERE d.name IN ('Divisi Uji', 'Divisi Asal Saja'))
+         UNION ALL SELECT 'one shared secretariat', EXISTS (
+             SELECT 1 FROM applicants a
+             JOIN departments p ON p.id = a.department_id
+             JOIN job_postings j ON j.department_id = p.id
+             JOIN applications l ON l.job_id = j.id
+             WHERE a.id = 9402 AND l.id = 9601 AND p.division_id = 9101 AND p.is_secretariat
+               AND p.is_vacancy_unit AND p.description = 'Deskripsi sekretariat'
+         )
+         UNION ALL SELECT 'legacy tables removed', to_regclass('employee_divisions') IS NULL AND to_regclass('employee_departments') IS NULL AND to_regclass('employee_bureaus') IS NULL",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    for (check, passed) in checks {
+        assert!(passed, "{check}");
+    }
+}
 
 #[sqlx::test(migrations = "./migrations")]
 async fn all_migrations_apply_to_a_fresh_postgres_database(pool: PgPool) {
@@ -156,82 +237,11 @@ async fn organization_migrations_seed_all_four_divisions_and_units(pool: PgPool)
         i64,
     ) = sqlx::query_as(
         "SELECT
-            (SELECT COUNT(*) FROM divisions
-             WHERE name = ANY(ARRAY[
-                'Divisi Kapal Permukaan',
-                'Divisi Rekayasa Umum',
-                'Divisi Kapal Selam',
-                'Divisi Pemeliharaan & Perbaikan (Harkan)'
-             ])),
-            (SELECT COUNT(*) FROM departments
-             JOIN divisions ON divisions.id = departments.division_id
-             WHERE divisions.name = ANY(ARRAY[
-                'Divisi Kapal Permukaan',
-                'Divisi Rekayasa Umum',
-                'Divisi Kapal Selam',
-                'Divisi Pemeliharaan & Perbaikan (Harkan)'
-             ])
-             AND departments.name = ANY(ARRAY[
-                'Departemen Perencanaan dan Pengendalian',
-                'Departemen Konstruksi 1',
-                'Departemen Konstruksi 2',
-                'Departemen Hull Outfitting & Accomodation Oufitting (HO&AO) 1',
-                'Departemen Hull Outfitting & Accomodation Oufitting (HO&AO) 2',
-                'Departemen Machinery Outfitting & Electric Outfitting (MO & EO)',
-                'Departemen Erection',
-                'Departemen Dukungan Produksi',
-                'Departemen Perencanaan & Pengendalian',
-                'Departemen Permesinan & Perakitan',
-                'Departemen Fabrikasi & Konstruksi',
-                'Departemen Dukungan Material',
-                'Departemen Lambung',
-                'Departemen Perlengkapan',
-                'Departemen Perencanaan dan Pengendalian',
-                'Departemen Produksi',
-                'Departemen Dukungan Produksi',
-                'Departemen Dok Gali',
-                'Departemen Dok Apung'
-             ])),
-            (SELECT COUNT(*) FROM bureaus
-             JOIN departments ON departments.id = bureaus.department_id
-             JOIN divisions ON divisions.id = departments.division_id
-             WHERE divisions.name = ANY(ARRAY[
-                'Divisi Kapal Permukaan',
-                'Divisi Rekayasa Umum',
-                'Divisi Kapal Selam',
-                'Divisi Pemeliharaan & Perbaikan (Harkan)'
-             ])
-             AND departments.name = ANY(ARRAY[
-                'Departemen Perencanaan dan Pengendalian',
-                'Departemen Konstruksi 1',
-                'Departemen Konstruksi 2',
-                'Departemen Hull Outfitting & Accomodation Oufitting (HO&AO) 1',
-                'Departemen Hull Outfitting & Accomodation Oufitting (HO&AO) 2',
-                'Departemen Machinery Outfitting & Electric Outfitting (MO & EO)',
-                'Departemen Erection',
-                'Departemen Dukungan Produksi',
-                'Departemen Perencanaan & Pengendalian',
-                'Departemen Permesinan & Perakitan',
-                'Departemen Fabrikasi & Konstruksi',
-                'Departemen Dukungan Material',
-                'Departemen Lambung',
-                'Departemen Perlengkapan',
-                'Departemen Perencanaan dan Pengendalian',
-                'Departemen Produksi',
-                'Departemen Dukungan Produksi',
-                'Departemen Dok Gali',
-                'Departemen Dok Apung'
-             ])),
-            (SELECT COUNT(*) FROM bureaus
-             WHERE unit_type NOT IN ('biro', 'bengkel')),
-            (SELECT COUNT(*) FROM divisions
-             WHERE name = ANY(ARRAY[
-                'Divisi Kapal Permukaan',
-                'Divisi Rekayasa Umum',
-                'Divisi Kapal Selam',
-                'Divisi Pemeliharaan & Perbaikan (Harkan)'
-             ])
-             AND btrim(secretariat_name) <> '')",
+            (SELECT COUNT(*) FROM divisions WHERE is_vacancy_unit),
+            (SELECT COUNT(*) FROM departments WHERE is_vacancy_unit AND NOT is_secretariat),
+            (SELECT COUNT(*) FROM bureaus WHERE is_vacancy_unit),
+            (SELECT COUNT(*) FROM bureaus WHERE unit_type NOT IN ('biro', 'bengkel')),
+            (SELECT COUNT(*) FROM departments WHERE is_vacancy_unit AND is_secretariat)",
     )
     .fetch_one(&pool)
     .await
@@ -269,8 +279,8 @@ async fn organization_migrations_seed_all_four_divisions_and_units(pool: PgPool)
         "only the four official divisions should remain"
     );
     assert_eq!(
-        all_departments, 21,
-        "only official departments should remain"
+        all_departments, 25,
+        "official departments and secretariats should remain"
     );
     assert_eq!(
         all_units, 99,

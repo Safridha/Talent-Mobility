@@ -6,7 +6,7 @@ pub(super) async fn list_applications(
 ) -> Result<Json<ApplicationsResponse>, ApiError> {
     let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
     let data = sqlx::query_as::<_, ApplicationSummary>(
-        "SELECT applications.public_id AS id, applications.job_id, applications.target_department_id, applications.target_bureau_id, COALESCE(job_postings.title, direct_bureaus.name, direct_departments.name) AS job_title, COALESCE(job_postings.target_level, CASE WHEN applications.target_bureau_id IS NULL THEN 'department' ELSE 'bureau' END) AS target_level, COALESCE(job_postings.division, direct_divisions.name, '') AS division, COALESCE(job_postings.department, direct_departments.name, '') AS department, COALESCE(job_postings.unit, CASE WHEN direct_bureaus.id IS NOT NULL THEN CONCAT(CASE direct_bureaus.unit_type WHEN 'bengkel' THEN 'Bengkel' ELSE 'Biro' END, ' - ', direct_bureaus.name) ELSE '' END, '') AS unit, applications.position_description, applications.status, applications.created_at::text AS created_at, COALESCE((SELECT json_agg(json_build_object('status', status_history.status, 'created_at', status_history.changed_at::text, 'reason', status_history.reason) ORDER BY status_history.changed_at, status_history.sequence) FROM (SELECT 'submitted'::text AS status, applications.created_at AS changed_at, 0::bigint AS sequence, NULL::text AS reason UNION ALL SELECT notifications.new_status, notifications.created_at, notifications.id, notifications.reason FROM application_status_notifications AS notifications WHERE notifications.application_id = applications.id) AS status_history), '[]'::json) AS status_history FROM applications LEFT JOIN job_postings ON job_postings.id = applications.job_id LEFT JOIN departments AS direct_departments ON direct_departments.id = applications.target_department_id LEFT JOIN divisions AS direct_divisions ON direct_divisions.id = direct_departments.division_id LEFT JOIN bureaus AS direct_bureaus ON direct_bureaus.id = applications.target_bureau_id WHERE applications.applicant_id = $1 ORDER BY applications.created_at DESC",
+        "SELECT applications.public_id AS id, applications.job_id, applications.target_department_id, applications.target_bureau_id, COALESCE(job_postings.title, direct_bureaus.name, direct_departments.name) AS job_title, COALESCE(job_postings.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN direct_departments.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, COALESCE(job_postings.division, direct_divisions.name, '') AS division, COALESCE(job_postings.department, CASE WHEN NOT direct_departments.is_secretariat OR direct_bureaus.id IS NOT NULL THEN direct_departments.name END, '') AS department, COALESCE(job_postings.unit, CASE WHEN direct_bureaus.id IS NOT NULL THEN CONCAT(CASE direct_bureaus.unit_type WHEN 'bengkel' THEN 'Bengkel' ELSE 'Biro' END, ' - ', direct_bureaus.name) WHEN direct_departments.is_secretariat THEN direct_departments.name ELSE '' END, '') AS unit, applications.position_description, applications.status, applications.created_at::text AS created_at, COALESCE((SELECT json_agg(json_build_object('status', status_history.status, 'created_at', status_history.changed_at::text, 'reason', status_history.reason) ORDER BY status_history.changed_at, status_history.sequence) FROM (SELECT 'submitted'::text AS status, applications.created_at AS changed_at, 0::bigint AS sequence, NULL::text AS reason UNION ALL SELECT notifications.new_status, notifications.created_at, notifications.id, notifications.reason FROM application_status_notifications AS notifications WHERE notifications.application_id = applications.id) AS status_history), '[]'::json) AS status_history FROM applications LEFT JOIN job_postings ON job_postings.id = applications.job_id LEFT JOIN departments AS direct_departments ON direct_departments.id = applications.target_department_id LEFT JOIN divisions AS direct_divisions ON direct_divisions.id = direct_departments.division_id LEFT JOIN bureaus AS direct_bureaus ON direct_bureaus.id = applications.target_bureau_id WHERE applications.applicant_id = $1 ORDER BY applications.created_at DESC",
     )
     .bind(applicant_id)
     .fetch_all(&state.pool)
@@ -39,7 +39,7 @@ pub(super) async fn list_applicant_notifications(
 ) -> Result<Json<ApplicantNotificationsResponse>, ApiError> {
     let (applicant_id, _) = authorized_applicant(&state.pool, &headers).await?;
     let data = sqlx::query_as::<_, ApplicantStatusNotification>(
-        "SELECT notifications.id, applications.public_id AS application_id, applications.job_id, COALESCE(job_postings.title, direct_bureaus.name, direct_departments.name) AS job_title, CASE WHEN job_postings.id IS NOT NULL THEN CONCAT_WS(' / ', job_postings.division, job_postings.department, NULLIF(job_postings.unit, '')) ELSE CONCAT_WS(' / ', direct_divisions.name, direct_departments.name, CASE WHEN direct_bureaus.id IS NOT NULL THEN CONCAT(CASE direct_bureaus.unit_type WHEN 'bengkel' THEN 'Bengkel' ELSE 'Biro' END, ' - ', direct_bureaus.name) END) END AS target_label, COALESCE(job_postings.target_level, CASE WHEN applications.target_bureau_id IS NULL THEN 'department' ELSE 'bureau' END) AS target_level, notifications.previous_status, notifications.new_status, notifications.reason, notifications.created_at::text AS created_at, notifications.read_at::text AS read_at FROM application_status_notifications AS notifications JOIN applications ON applications.id = notifications.application_id LEFT JOIN job_postings ON job_postings.id = applications.job_id LEFT JOIN departments AS direct_departments ON direct_departments.id = applications.target_department_id LEFT JOIN divisions AS direct_divisions ON direct_divisions.id = direct_departments.division_id LEFT JOIN bureaus AS direct_bureaus ON direct_bureaus.id = applications.target_bureau_id WHERE notifications.applicant_id = $1 ORDER BY notifications.created_at DESC, notifications.id DESC LIMIT 50",
+        "SELECT notifications.id, applications.public_id AS application_id, applications.job_id, COALESCE(job_postings.title, direct_bureaus.name, direct_departments.name) AS job_title, CASE WHEN job_postings.id IS NOT NULL THEN CONCAT_WS(' / ', job_postings.division, job_postings.department, NULLIF(job_postings.unit, '')) ELSE CONCAT_WS(' / ', direct_divisions.name, direct_departments.name, CASE WHEN direct_bureaus.id IS NOT NULL THEN CONCAT(CASE direct_bureaus.unit_type WHEN 'bengkel' THEN 'Bengkel' ELSE 'Biro' END, ' - ', direct_bureaus.name) END) END AS target_label, COALESCE(job_postings.target_level, CASE WHEN applications.target_bureau_id IS NOT NULL THEN 'bureau' WHEN direct_departments.is_secretariat THEN 'secretariat' ELSE 'department' END) AS target_level, notifications.previous_status, notifications.new_status, notifications.reason, notifications.created_at::text AS created_at, notifications.read_at::text AS read_at FROM application_status_notifications AS notifications JOIN applications ON applications.id = notifications.application_id LEFT JOIN job_postings ON job_postings.id = applications.job_id LEFT JOIN departments AS direct_departments ON direct_departments.id = applications.target_department_id LEFT JOIN divisions AS direct_divisions ON direct_divisions.id = direct_departments.division_id LEFT JOIN bureaus AS direct_bureaus ON direct_bureaus.id = applications.target_bureau_id WHERE notifications.applicant_id = $1 ORDER BY notifications.created_at DESC, notifications.id DESC LIMIT 50",
     )
     .bind(applicant_id)
     .fetch_all(&state.pool)
@@ -464,7 +464,7 @@ async fn sync_origin_from_applicant_profile(
     fields: &mut ApplicationSubmissionFields,
 ) -> Result<(), ApiError> {
     let profile = sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>)>(
-        "SELECT employee_divisions.name, employee_departments.name, COALESCE(employee_bureaus.name, applicants.bureau_name) FROM applicants LEFT JOIN employee_divisions ON employee_divisions.id = applicants.division_id LEFT JOIN employee_departments ON employee_departments.id = applicants.department_id LEFT JOIN employee_bureaus ON employee_bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
+        "SELECT divisions.name, departments.name, COALESCE(bureaus.name, applicants.bureau_name) FROM applicants LEFT JOIN divisions ON divisions.id = applicants.division_id LEFT JOIN departments ON departments.id = applicants.department_id LEFT JOIN bureaus ON bureaus.id = applicants.bureau_id WHERE applicants.id = $1",
     )
     .bind(applicant_id)
     .fetch_optional(&mut **transaction)
@@ -492,9 +492,7 @@ pub(super) async fn create_application(
     let idempotency_key = read_idempotency_key(&headers)?;
     let (mut fields, documents) = parse_application_submission(multipart).await?;
 
-    let (position_description, target_department_id, target_bureau_id) = if let Some(job_id) =
-        &fields.job_id
-    {
+    let (target_department_id, target_bureau_id) = if let Some(job_id) = &fields.job_id {
         let (job_department_id, job_bureau_id) = sqlx::query_as::<_, (Option<i64>, Option<i64>)>(
             "SELECT department_id, bureau_id FROM job_postings WHERE id = $1 AND status = 'open'",
         )
@@ -505,26 +503,9 @@ pub(super) async fn create_application(
         .ok_or(ApiError::NotFound(
             "Lowongan tidak ditemukan atau sudah ditutup.",
         ))?;
-        (None, job_department_id, job_bureau_id)
+        (job_department_id, job_bureau_id)
     } else {
-        let description = sqlx::query_scalar::<_, Option<String>>(
-            "SELECT CASE WHEN $2::BIGINT IS NULL THEN departments.description ELSE bureaus.description END FROM departments LEFT JOIN bureaus ON bureaus.id = $2 AND bureaus.department_id = departments.id WHERE departments.id = $1 AND ($2::BIGINT IS NULL OR bureaus.id IS NOT NULL)",
-        )
-        .bind(fields.target_department_id)
-        .bind(fields.target_bureau_id)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(internal_error)?
-        .ok_or(ApiError::BadRequest("Unit tujuan tidak ditemukan."))?;
-        let description = description.and_then(|description| {
-            let description = description.trim();
-            (!description.is_empty()).then(|| description.to_owned())
-        });
-        (
-            description,
-            fields.target_department_id,
-            fields.target_bureau_id,
-        )
+        (fields.target_department_id, fields.target_bureau_id)
     };
     // Hold the batch lock through insertion so schedule, targets and exclusions cannot change
     // between the eligibility check and the submission.
@@ -548,6 +529,30 @@ pub(super) async fn create_application(
             return Ok((replayed_headers(), Json(response)));
         }
     }
+    // Lock the vacancy unit until insertion so it cannot close during a new submission.
+    let position_description = if fields.job_id.is_none() {
+        let description = match target_bureau_id {
+            Some(id) => sqlx::query_scalar::<_, String>(
+                "SELECT description FROM bureaus WHERE id = $1 AND department_id = $2 AND is_vacancy_unit FOR SHARE",
+            )
+            .bind(id)
+            .bind(target_department_id)
+            .fetch_optional(&mut *transaction)
+            .await,
+            None => sqlx::query_scalar::<_, String>(
+                "SELECT description FROM departments WHERE id = $1 AND is_vacancy_unit FOR SHARE",
+            )
+            .bind(target_department_id)
+            .fetch_optional(&mut *transaction)
+            .await,
+        }
+        .map_err(internal_error)?
+        .ok_or(ApiError::BadRequest("Unit tujuan tidak ditemukan atau sudah ditutup."))?;
+        let description = description.trim();
+        (!description.is_empty()).then(|| description.to_owned())
+    } else {
+        None
+    };
     // Lock per applicant so profile document checks and batch limits are serialized.
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(applicant_id)

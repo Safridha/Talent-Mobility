@@ -1,7 +1,7 @@
 use super::*;
 
 const JAKARTA_TODAY: &str = "(NOW() AT TIME ZONE 'Asia/Jakarta')::date";
-const BATCH_SELECT: &str = "SELECT b.id, b.name, b.registration_start::text AS registration_start, b.registration_end::text AS registration_end, b.interview_start::text AS interview_start, b.interview_end::text AS interview_end, b.all_units, b.max_applications, ARRAY(SELECT d.department_id FROM application_batch_departments d WHERE d.batch_id = b.id ORDER BY d.department_id) AS department_ids, ARRAY(SELECT bu.bureau_id FROM application_batch_bureaus bu WHERE bu.batch_id = b.id ORDER BY bu.bureau_id) AS bureau_ids, ARRAY(SELECT e.employee_division_id FROM application_batch_excluded_divisions e WHERE e.batch_id = b.id ORDER BY e.employee_division_id) AS excluded_division_ids, (SELECT COUNT(*) FROM applications a WHERE a.batch_id = b.id) AS application_count FROM application_batches b";
+const BATCH_SELECT: &str = "SELECT b.id, b.name, b.registration_start::text AS registration_start, b.registration_end::text AS registration_end, b.interview_start::text AS interview_start, b.interview_end::text AS interview_end, b.all_units, b.max_applications, ARRAY(SELECT d.department_id FROM application_batch_departments d WHERE d.batch_id = b.id ORDER BY d.department_id) AS department_ids, ARRAY(SELECT bu.bureau_id FROM application_batch_bureaus bu WHERE bu.batch_id = b.id ORDER BY bu.bureau_id) AS bureau_ids, ARRAY(SELECT e.division_id FROM application_batch_excluded_divisions e WHERE e.batch_id = b.id ORDER BY e.division_id) AS excluded_division_ids, (SELECT COUNT(*) FROM applications a WHERE a.batch_id = b.id) AS application_count FROM application_batches b";
 const OVERLAP_MESSAGE: &str =
     "Tanggal batch bentrok dengan batch lain. Pilih rentang tanggal yang tidak tumpang tindih.";
 const DIVISION_EXCLUDED_MESSAGE: &str =
@@ -311,7 +311,7 @@ async fn replace_batch_exclusions(
         .await
         .map_err(internal_error)?;
     sqlx::query(
-        "INSERT INTO application_batch_excluded_divisions (batch_id, employee_division_id) SELECT $1, UNNEST($2::BIGINT[])",
+        "INSERT INTO application_batch_excluded_divisions (batch_id, division_id) SELECT $1, UNNEST($2::BIGINT[])",
     )
     .bind(batch_id)
     .bind(division_ids)
@@ -703,7 +703,7 @@ pub(super) async fn ensure_applicant_division_allowed(
     applicant_id: i64,
 ) -> Result<(), ApiError> {
     let excluded: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM application_batch_excluded_divisions WHERE batch_id = $1 AND employee_division_id = (SELECT division_id FROM applicants WHERE id = $2 FOR SHARE))",
+        "SELECT EXISTS (SELECT 1 FROM application_batch_excluded_divisions WHERE batch_id = $1 AND division_id = (SELECT division_id FROM applicants WHERE id = $2 FOR SHARE))",
     )
     .bind(batch_id)
     .bind(applicant_id)
@@ -1144,7 +1144,7 @@ mod tests {
             let batch_id = seeded_batch_id(&pool).await;
             place_batch(&pool, batch_id, [-2, 5, 6, 30]).await;
             let excluded_division: i64 = sqlx::query_scalar(
-                "INSERT INTO employee_divisions (name) VALUES ('Asal Dikecualikan') RETURNING id",
+                "INSERT INTO divisions (name) VALUES ('Asal Dikecualikan') RETURNING id",
             )
             .fetch_one(&pool)
             .await

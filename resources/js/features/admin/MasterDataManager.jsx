@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Building2, Layers, Plus, Wrench } from 'lucide-react'
 import { apiRequest } from '../../api'
+import { queryKeys } from '../../query/queryKeys'
 import SearchableSelect from '../../components/SearchableSelect'
 import { AdminTableSkeleton } from '../../components/Skeletons'
 import SuccessPopup from '../../components/SuccessPopup'
@@ -8,10 +10,12 @@ import { AdminFormDialog, AdminTableToolbar, ConfirmDialog } from './AdminPrimit
 import { AdminTablePagination } from './AdminPagination'
 import { useAdminPagination } from './useAdminPagination'
 
-const BASE = '/admin/employee-master'
+const BASE = '/admin/master-data'
+const EMPTY_MASTER_DATA = { divisions: [], departments: [], bureaus: [] }
 
 const KINDS = {
   division: { path: 'divisions', singular: 'divisi', title: 'Divisi' },
+  secretariat: { path: 'departments', singular: 'sekretariat divisi', title: 'Sekretariat Divisi' },
   department: { path: 'departments', singular: 'departemen', title: 'Departemen' },
   bureau: { path: 'bureaus', singular: 'biro / bengkel', title: 'Biro / Bengkel' },
 }
@@ -20,10 +24,11 @@ function includesText(value, query) {
   return value.toLocaleLowerCase('id').includes(query)
 }
 
-export default function EmployeeMasterManager({ onChanged } = {}) {
-  const [master, setMaster] = useState({ divisions: [], departments: [], bureaus: [] })
-  const [isLoading, setIsLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
+export default function MasterDataManager({ onChanged } = {}) {
+  const masterQuery = useQuery({ queryKey: queryKeys.adminMasterData, queryFn: () => apiRequest(BASE) })
+  const master = masterQuery.data ?? EMPTY_MASTER_DATA
+  const isLoading = masterQuery.isPending && !masterQuery.isError
+  const loadError = masterQuery.error?.message
   const [notice, setNotice] = useState('')
   const [kind, setKind] = useState('division')
   const [search, setSearch] = useState('')
@@ -35,20 +40,6 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
   const [pendingDelete, setPendingDelete] = useState(null) // { kind, item }
   const [deleteError, setDeleteError] = useState('')
   const [isDeleting, setIsDeleting] = useState(false)
-
-  async function load() {
-    try {
-      const response = await apiRequest(BASE)
-      setMaster({ bureaus: [], ...response })
-      setLoadError('')
-    } catch (requestError) {
-      setLoadError(requestError.message)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => { void load() }, [])
 
   const divisionById = useMemo(() => new Map(master.divisions.map((item) => [item.id, item])), [master.divisions])
   const departmentById = useMemo(() => new Map(master.departments.map((item) => [item.id, item])), [master.departments])
@@ -69,11 +60,13 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
 
   const query = search.trim().toLocaleLowerCase('id')
   const divisionNameOf = (department) => divisionById.get(department?.division_id)?.name || ''
+  const isDepartmentKind = kind === 'department' || kind === 'secretariat'
+  const departmentUnits = master.departments.filter((item) => item.is_secretariat === (kind === 'secretariat'))
   let rows
   if (kind === 'division') {
     rows = master.divisions.filter((division) => !query || includesText(division.name, query))
-  } else if (kind === 'department') {
-    rows = master.departments.filter((department) => (
+  } else if (isDepartmentKind) {
+    rows = departmentUnits.filter((department) => (
       (divisionFilter === 'all' || String(department.division_id) === divisionFilter)
       && (!query || includesText(department.name, query) || includesText(divisionNameOf(department), query))
     ))
@@ -101,6 +94,7 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
       kind,
       id: null,
       name: '',
+      unit_type: 'biro',
       division_id: divisionFilter !== 'all' ? divisionFilter : '',
       department_id: kind === 'bureau' && departmentFilter !== 'all' ? departmentFilter : '',
     })
@@ -114,6 +108,7 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
         kind,
         id: item.id,
         name: item.name,
+        unit_type: item.unit_type,
         division_id: department ? String(department.division_id) : '',
         department_id: String(item.department_id),
       })
@@ -125,7 +120,7 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
   async function submitForm(event) {
     event.preventDefault()
     if (!form) return
-    if (form.kind === 'department' && !form.division_id) {
+    if ((form.kind === 'department' || form.kind === 'secretariat') && !form.division_id) {
       setFormError('Divisi induk wajib dipilih.')
       return
     }
@@ -137,8 +132,10 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
     setIsSaving(true)
     const meta = KINDS[form.kind]
     let body = { name: form.name }
-    if (form.kind === 'department') body = { name: form.name, division_id: Number(form.division_id) }
-    if (form.kind === 'bureau') body = { name: form.name, department_id: Number(form.department_id) }
+    if (form.kind === 'department' || form.kind === 'secretariat') {
+      body = { name: form.name, division_id: Number(form.division_id), is_secretariat: form.kind === 'secretariat' }
+    }
+    if (form.kind === 'bureau') body = { name: form.name, department_id: Number(form.department_id), unit_type: form.unit_type }
     try {
       await apiRequest(form.id ? `${BASE}/${meta.path}/${form.id}` : `${BASE}/${meta.path}`, {
         method: form.id ? 'PUT' : 'POST',
@@ -146,8 +143,7 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
       })
       setNotice(`${meta.title} berhasil ${form.id ? 'diperbarui' : 'ditambahkan'}.`)
       setForm(null)
-      await load()
-      onChanged?.()
+      await onChanged?.()
     } catch (requestError) {
       setFormError(requestError.message)
     } finally {
@@ -163,8 +159,7 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
       await apiRequest(`${BASE}/${KINDS[pendingDelete.kind].path}/${pendingDelete.item.id}`, { method: 'DELETE' })
       setNotice(`${KINDS[pendingDelete.kind].title} berhasil dihapus.`)
       setPendingDelete(null)
-      await load()
-      onChanged?.()
+      await onChanged?.()
     } catch (requestError) {
       setDeleteError(requestError.message)
     } finally {
@@ -175,7 +170,7 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
   const meta = KINDS[kind]
   const divisionOptions = master.divisions.map((item) => ({ value: String(item.id), label: item.name }))
   const filters = []
-  if (kind === 'department' || kind === 'bureau') {
+  if (isDepartmentKind || kind === 'bureau') {
     filters.push({
       label: 'Divisi',
       allLabel: 'Semua divisi',
@@ -195,8 +190,8 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
         .map((item) => ({ value: String(item.id), label: item.name })),
     })
   }
-  const emptyCollection = kind === 'division' ? master.divisions : kind === 'department' ? master.departments : master.bureaus
-  const searchPlaceholder = kind === 'division' ? 'Cari nama divisi...' : kind === 'department' ? 'Cari departemen atau divisi...' : 'Cari biro atau departemen...'
+  const emptyCollection = kind === 'division' ? master.divisions : isDepartmentKind ? departmentUnits : master.bureaus
+  const searchPlaceholder = `Cari ${meta.singular}...`
   const formDepartments = master.departments
     .filter((department) => !form?.division_id || String(department.division_id) === form.division_id)
     .map((item) => ({ value: String(item.id), label: item.name }))
@@ -205,8 +200,8 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
     <section className="account-manager master-manager">
       <div className="admin-table-heading">
         <div>
-          <h2>Master data karyawan</h2>
-          <p>{master.divisions.length} divisi · {master.departments.length} departemen · {master.bureaus.length} biro/bengkel · dipakai sebagai pilihan pada akun dan profil pelamar</p>
+          <h2>Master Data Organisasi</h2>
+          <p>Unit kerja untuk akun pelamar, profil, dan lowongan.</p>
         </div>
         <button className="apply-button" onClick={openCreate} type="button">
           <Plus size={16} /> Tambah {meta.singular}
@@ -216,6 +211,9 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
       <nav aria-label="Jenis master data" className="account-type-tabs master-subtabs">
         <button aria-pressed={kind === 'division'} className={kind === 'division' ? 'account-type-tab active' : 'account-type-tab'} onClick={() => switchKind('division')} type="button">
           <Building2 size={17} /> Divisi
+        </button>
+        <button aria-pressed={kind === 'secretariat'} className={kind === 'secretariat' ? 'account-type-tab active' : 'account-type-tab'} onClick={() => switchKind('secretariat')} type="button">
+          Sekretariat Divisi
         </button>
         <button aria-pressed={kind === 'department'} className={kind === 'department' ? 'account-type-tab active' : 'account-type-tab'} onClick={() => switchKind('department')} type="button">
           <Layers size={17} /> Departemen
@@ -239,15 +237,15 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
         ) : loadError ? (
           <div className="admin-loading account-load-error" role="alert">
             <p>{loadError}</p>
-            <button className="admin-small-button" onClick={() => { setIsLoading(true); void load() }} type="button">Coba lagi</button>
+            <button className="admin-small-button" onClick={() => void masterQuery.refetch()} type="button">Coba lagi</button>
           </div>
         ) : rows.length ? (
           <table className="admin-table">
             <thead>
               <tr>
-                <th>{kind === 'division' ? 'NAMA DIVISI' : kind === 'department' ? 'NAMA DEPARTEMEN' : 'NAMA BIRO / BENGKEL'}</th>
+                <th>{`NAMA ${meta.title.toLocaleUpperCase('id')}`}</th>
                 {kind === 'division' && <th>DEPARTEMEN</th>}
-                {kind === 'department' && <><th>DIVISI</th><th>BIRO / BENGKEL</th></>}
+                {isDepartmentKind && <><th>DIVISI</th><th>BIRO / BENGKEL</th></>}
                 {kind === 'bureau' && <><th>DEPARTEMEN</th><th>DIVISI</th></>}
                 <th>AKUN PELAMAR</th>
                 <th className="admin-actions-head">AKSI</th>
@@ -255,9 +253,11 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
             </thead>
             <tbody>
               {pageRows.map((item) => {
-                const childCount = kind === 'division' ? departmentCounts.get(item.id) || 0 : kind === 'department' ? bureauCounts.get(item.id) || 0 : 0
-                const inUse = item.accounts_count > 0 || childCount > 0
-                const blockedReason = childCount > 0
+                const childCount = kind === 'division' ? departmentCounts.get(item.id) || 0 : isDepartmentKind ? bureauCounts.get(item.id) || 0 : 0
+                const inUse = item.accounts_count > 0 || childCount > 0 || item.is_vacancy_unit
+                const blockedReason = item.is_vacancy_unit
+                  ? 'Masih aktif di Lowongan'
+                  : childCount > 0
                   ? `Hapus atau pindahkan ${kind === 'division' ? 'departemen' : 'biro'} di dalamnya terlebih dahulu`
                   : item.accounts_count > 0
                     ? 'Masih dipakai akun pelamar'
@@ -267,7 +267,7 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
                   <tr key={`${kind}-${item.id}`}>
                     <td className="position-name">{item.name}</td>
                     {kind === 'division' && <td>{childCount}</td>}
-                    {kind === 'department' && <><td>{divisionById.get(item.division_id)?.name || '-'}</td><td>{childCount}</td></>}
+                    {isDepartmentKind && <><td>{divisionById.get(item.division_id)?.name || '-'}</td><td>{childCount}</td></>}
                     {kind === 'bureau' && <><td>{bureauDepartment?.name || '-'}</td><td>{divisionNameOf(bureauDepartment) || '-'}</td></>}
                     <td>{item.accounts_count}</td>
                     <td className="admin-row-actions">
@@ -308,8 +308,8 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
         <AdminFormDialog onClose={() => setForm(null)} title={`${form.id ? 'Edit' : 'Tambah'} ${KINDS[form.kind].singular}`}>
           <form className="organization-form account-manager-form" onSubmit={submitForm}>
             <p className="organization-help account-form-help"><em>*</em> Wajib diisi.</p>
-            {(form.kind === 'department' || form.kind === 'bureau') && (
-              <label><span>Divisi{form.kind === 'department' ? ' induk' : ''} <em>*</em></span>
+            {form.kind !== 'division' && (
+              <label><span>Divisi{form.kind === 'bureau' ? '' : ' induk'} <em>*</em></span>
                 <SearchableSelect
                   onChange={(value) => setForm((current) => ({ ...current, division_id: value, department_id: '' }))}
                   options={divisionOptions}
@@ -329,6 +329,14 @@ export default function EmployeeMasterManager({ onChanged } = {}) {
                   required
                   value={form.department_id}
                 />
+              </label>
+            )}
+            {form.kind === 'bureau' && (
+              <label>Jenis unit
+                <select name="unit_type" onChange={(event) => setForm((current) => ({ ...current, unit_type: event.target.value }))} value={form.unit_type}>
+                  <option value="biro">Biro</option>
+                  <option value="bengkel">Bengkel</option>
+                </select>
               </label>
             )}
             <label><span>Nama {KINDS[form.kind].singular} <em>*</em></span>

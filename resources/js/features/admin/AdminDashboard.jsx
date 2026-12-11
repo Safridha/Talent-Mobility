@@ -16,8 +16,8 @@ import { exportTable } from './exportTable'
 import { buildApplicationsExport } from './exportSpecs'
 import SuccessPopup from '../../components/SuccessPopup'
 import PushNotificationControl from '../../components/PushNotificationControl'
-import { VacancyUnitManager } from './OrganizationManagers'
-import EmployeeMasterManager from './EmployeeMasterManager'
+import VacancyUnitManager from './VacancyUnitManager'
+import MasterDataManager from './MasterDataManager'
 import BatchManager from './BatchManager'
 import ThemeManager from './ThemeManager'
 import { AdminDashboardSkeleton, AdminTableSkeleton, NotificationListSkeleton } from '../../components/Skeletons'
@@ -131,14 +131,9 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
     queryFn: () => apiRequest('/admin/applications'),
     enabled: canViewApplications,
   })
-  const vacancyOrganizationQuery = useQuery({
+  const organizationQuery = useQuery({
     queryKey: queryKeys.adminOrganization,
     queryFn: () => apiRequest('/admin/organization'),
-    enabled: canViewOrganizationOptions,
-  })
-  const masterDataQuery = useQuery({
-    queryKey: queryKeys.adminEmployeeMaster,
-    queryFn: () => apiRequest('/admin/employee-master'),
     enabled: canViewOrganizationOptions,
   })
   const adminNotificationsQuery = useQuery({
@@ -149,8 +144,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
   })
   const metrics = dashboardQuery.data
   const applications = applicationsQuery.data?.data ?? []
-  const vacancyOrganization = vacancyOrganizationQuery.data ?? { divisions: [], departments: [], bureaus: [] }
-  const masterData = masterDataQuery.data ?? { divisions: [], departments: [], bureaus: [] }
+  const organization = organizationQuery.data ?? { divisions: [], departments: [], bureaus: [] }
   const adminNotifications = adminNotificationsQuery.data?.data ?? []
   const unreadNotificationCount = adminNotificationsQuery.data?.unread_count ?? 0
   const isLoading = activeView === 'dashboard'
@@ -160,13 +154,16 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
     adminSessionQuery,
     dashboardQuery,
     ...(canViewApplications ? [applicationsQuery, adminNotificationsQuery] : []),
-    ...(canViewOrganizationOptions ? [vacancyOrganizationQuery, masterDataQuery] : []),
+    ...(canViewOrganizationOptions ? [organizationQuery] : []),
   ]
     .find((query) => query.error)?.error?.message ?? ''
 
   function refresh() {
     setError('')
-    return queryClient.invalidateQueries({ queryKey: queryKeys.admin })
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.admin }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.publicOrganization }),
+    ])
   }
 
   async function openApplication(applicationId) {
@@ -779,17 +776,15 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
             {!isLoading && <AdminTablePagination onPageChange={setApplicationsPage} page={applicationsPage} total={filteredApplications.length} />}
           </section>
         )}
-        {activeView === 'accounts' && <AccountManager organization={vacancyOrganization} session={session} />}
+        {activeView === 'accounts' && <AccountManager organization={organization} session={session} />}
         {activeView === 'masterData' && (canManageApplicantAccounts || isSuperAdmin) && (
-          <EmployeeMasterManager onChanged={refresh} />
+          <MasterDataManager onChanged={refresh} />
         )}
         {activeView === 'audit' && isSuperAdmin && <AdminAuditLog />}
         {activeView === 'vacancies' && isSuperAdmin && (
           <VacancyUnitManager
-            isLoading={vacancyOrganizationQuery.isPending || masterDataQuery.isPending}
-            masterData={masterData}
-            onRefresh={refresh}
-            vacancyOrganization={vacancyOrganization}
+            isLoading={organizationQuery.isPending}
+            organization={organization}
           />
         )}
         {activeView === 'batches' && isSuperAdmin && <BatchManager />}
