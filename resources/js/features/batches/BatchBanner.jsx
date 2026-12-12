@@ -66,8 +66,8 @@ function describe(data, isDivisionExcluded) {
       badge: 'Seleksi dan wawancara',
       title: `Pendaftaran ${batch.name} sudah berakhir`,
       summary: [
-        { text: 'Proses seleksi & wawancara sedang berlangsung.', accent: true },
-        { text: 'Unit kerja tetap dapat dilihat, tetapi belum dapat dilamar.' },
+        { text: 'Proses seleksi dan wawancara sedang berlangsung.', accent: true },
+        { text: 'Unit kerja masih dapat dilihat, tetapi sudah tidak menerima pendaftar.' },
       ],
     }
   }
