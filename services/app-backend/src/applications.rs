@@ -132,6 +132,19 @@ pub(super) async fn choose_application(
         ));
     };
     if !is_chosen {
+        let accepted_count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM applications WHERE applicant_id = $1 AND batch_id = $2 AND status = 'accepted'",
+        )
+        .bind(applicant_id)
+        .bind(batch_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+        if accepted_count <= 1 {
+            return Err(ApiError::Conflict(
+                "Pilihan tidak diperlukan karena hanya satu unit yang menerima.",
+            ));
+        }
         sqlx::query("UPDATE applications SET chosen_at = NOW() WHERE id = $1")
             .bind(id)
             .execute(&mut *transaction)
@@ -1263,6 +1276,68 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[cfg(feature = "postgres-migration-tests")]
+    #[sqlx::test(migrations = "./migrations")]
+    async fn single_accepted_unit_does_not_require_applicant_choice(pool: sqlx::PgPool) {
+        use super::*;
+
+        let public_id = Ulid::new().to_string();
+        sqlx::query(
+            "INSERT INTO applicants (id, name, password_hash) VALUES (9701, 'Pelamar Uji', 'hash')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO applications (applicant_id, target_department_id, batch_id, public_id, status)
+             SELECT 9701, department.id, batch.id, $1, 'accepted'
+             FROM (SELECT id FROM departments ORDER BY id LIMIT 1) department
+             CROSS JOIN (SELECT id FROM application_batches ORDER BY id LIMIT 1) batch",
+        )
+        .bind(&public_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE application_batches
+             SET registration_start = CURRENT_DATE - 10, registration_end = CURRENT_DATE - 5,
+                 interview_start = CURRENT_DATE - 4, interview_end = CURRENT_DATE - 3,
+                 announcement_start = CURRENT_DATE - 2, announcement_end = CURRENT_DATE + 8",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (token, token_hash) = create_token();
+        sqlx::query("INSERT INTO applicant_tokens (token_hash, applicant_id, expires_at) VALUES ($1, 9701, NOW() + INTERVAL '1 day')")
+            .bind(token_hash)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            COOKIE,
+            format!("{SESSION_COOKIE_NAME}={token}").parse().unwrap(),
+        );
+        let state = AppState {
+            pool: pool.clone(),
+            push_service: None,
+            files: FileStore::new(std::env::temp_dir()),
+            nik_crypto: Arc::new(NikCrypto::for_tests()),
+        };
+
+        let Json(applications) = list_applications(State(state.clone()), headers.clone())
+            .await
+            .unwrap();
+        assert_eq!(applications.data.len(), 1);
+        assert_eq!(applications.data[0].status, "accepted");
+        assert!(applications.data[0].chosen_at.is_none());
+        assert!(matches!(
+            choose_application(State(state), headers, Path(public_id)).await,
+            Err(ApiError::Conflict(_))
+        ));
     }
 
     #[test]

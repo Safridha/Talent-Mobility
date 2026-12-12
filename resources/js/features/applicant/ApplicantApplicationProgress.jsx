@@ -30,6 +30,14 @@ function stageState(stage, index, currentStatus, visitedStatuses) {
 export default function ApplicantApplicationProgress({ application, job, relatedApplications = [], onClose }) {
   const currentStatus = application.status
   const currentStatusLabel = applicationStatusOptions.find((item) => item.value === currentStatus)?.label || currentStatus
+  const acceptedUnitCount = Number(currentStatus === 'accepted')
+    + relatedApplications.filter((entry) => entry.status === 'accepted').length
+  const isSingleAutomaticAcceptance = currentStatus === 'accepted'
+    && acceptedUnitCount === 1
+    && !application.chosen_at
+  const currentStatusDescription = isSingleAutomaticAcceptance
+    ? 'Hanya satu unit yang menerima lamaran Anda. Penerimaan dikonfirmasi otomatis; Anda tidak perlu memilih.'
+    : getApplicationStatusDescription(currentStatus) || 'Status lamaran sedang diperbarui.'
   const events = Array.isArray(application.status_history) ? application.status_history : []
   const history = events.filter((entry) => entry.kind !== 'comment')
   const comments = events.filter((entry) => entry.kind === 'comment')
@@ -67,7 +75,7 @@ export default function ApplicantApplicationProgress({ application, job, related
             <strong className={`status-pill status-${currentStatus}`}>{currentStatusLabel}</strong>
             {application.chosen_at && <span className="application-choice-chip">Unit pilihan Anda</span>}
           </div>
-          <p>{getApplicationStatusDescription(currentStatus) || 'Status lamaran sedang diperbarui.'}</p>
+          <p>{currentStatusDescription}</p>
           {application.announcement_pending && application.announcement_start && (
             <p>Hasil akhir diumumkan mulai {formatBatchDate(application.announcement_start)}.</p>
           )}

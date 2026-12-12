@@ -796,6 +796,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .application-review-outcome-choice dt { color: var(--c-1d4ed8); }
 .application-review-outcomes dd { margin: 0; }
 .application-review-outcome-state { color: var(--c-172033); font-size: 14px; font-weight: 700; }
+.application-review-outcomes .application-review-acceptance-count { display: inline-flex; width: fit-content; align-items: center; gap: 6px; margin-block-start: 9px; padding: 6px 9px; border: 1px solid var(--c-a7f3d0); border-radius: 999px; background: var(--c-ecfdf5); color: var(--c-047857); font-size: 12px; font-weight: 700; line-height: 1.2; }
 .application-review-outcomes .application-review-outcome-description { margin-block-start: 8px; color: var(--c-475569); font-size: 12px; line-height: 1.55; }
 .application-review-outcomes .application-review-outcome-meta { display: grid; gap: 3px; margin-block-start: 11px; padding-block-start: 9px; border-block-start: 1px solid var(--c-e2e8f0); color: var(--c-475569); font-size: 12px; line-height: 1.45; }
 .application-review-section { min-width: 0; border: 1px solid var(--c-e2e8f0); border-radius: 13px; background: var(--c-ffffff); }

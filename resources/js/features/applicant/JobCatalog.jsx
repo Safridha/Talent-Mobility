@@ -113,7 +113,7 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
   const batchData = batchQuery.data
   const applicationBatches = groupApplicationBatches(currentUserApplications)
   const choiceToday = applicationsQuery.data?.today || batchData?.today || ''
-  const eligibleChoices = [...applicationBatches.values()].filter((batch) => batch.start && batch.start <= choiceToday && batch.accepted.length && !batch.chosen)
+  const eligibleChoices = [...applicationBatches.values()].filter((batch) => batch.start && batch.start <= choiceToday && batch.accepted.length > 1 && !batch.chosen)
   const overdueChoice = eligibleChoices.find((batch) => batch.accepted.length > 1 && batch.end < choiceToday && !dismissedReminders.includes(batch.id))
   const announcedBatch = batchData?.phase === 'announcement' && applicationBatches.get(batchData.batch?.id)
   const vacanciesClosed = ['closed', 'upcoming'].includes(batchData?.phase)
@@ -865,9 +865,9 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
             </button>
             {eligibleChoices.map((batch) => (
               <section className="application-choice-banner" key={batch.id}>
-                <div><strong>{batch.name} · {batch.accepted.length} lamaran diterima</strong>
+                <div><strong>{batch.name} · {batch.accepted.length} unit menerima</strong>
                   <p>{batch.end < choiceToday ? 'Masa pengumuman telah berakhir. Segera konfirmasi pilihan Anda.' : `Masa pengumuman berakhir ${formatBatchDate(batch.end)}.`}</p></div>
-                <button className="apply-button" onClick={() => setChoiceBatchId(batch.id)} type="button">{batch.accepted.length > 1 ? 'Pilih unit kerja' : 'Konfirmasi unit kerja'}</button>
+                <button className="apply-button" onClick={() => setChoiceBatchId(batch.id)} type="button">Pilih unit kerja</button>
               </section>
             ))}
             {(applicationActionError || applicationsQuery.isError) && applicationsError ? (
@@ -883,6 +883,10 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                     department: application.department,
                     unit: application.unit,
                   } : null
+                  const acceptedCount = applicationBatches.get(application.batch_id)?.accepted.length ?? 0
+                  const isSingleAutomaticAcceptance = application.status === 'accepted'
+                    && acceptedCount === 1
+                    && !application.chosen_at
                   const status = applicationStatusOptions.find((item) => item.value === application.status)
                   return (
                     <button
@@ -908,7 +912,9 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
                         <p className="application-card-unavailable">Detail posisi sudah tidak tersedia.</p>
                       ) : null}
                       {application.batch_name && <span className="application-card-batch">{application.batch_name} · {applicationBatches.get(application.batch_id)?.applications.length} lamaran</span>}
-                      <p className="application-card-summary">{getApplicationStatusDescription(application.status) || 'Status lamaran sedang diperbarui.'}</p>
+                      <p className="application-card-summary">{isSingleAutomaticAcceptance
+                        ? 'Hanya satu unit yang menerima lamaran Anda. Penerimaan dikonfirmasi otomatis; Anda tidak perlu memilih.'
+                        : getApplicationStatusDescription(application.status) || 'Status lamaran sedang diperbarui.'}</p>
                       {application.announcement_pending && application.announcement_start && (
                         <p className="application-card-summary">Hasil akhir diumumkan mulai {formatBatchDate(application.announcement_start)}.</p>
                       )}

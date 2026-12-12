@@ -38,12 +38,12 @@ export function AnnouncementResults({ batch, onChoose, onView }) {
       <AnnouncementHeader icon={Icon} label={`Pengumuman ${batch.name}`} title={title} titleId="announcement-title">
         <p>{batch.chosen ? <>Pilihan Anda sudah dikonfirmasi untuk <strong>{applicationUnitLabel(batch.chosen)}</strong>.</>
           : acceptedCount > 1 ? <>Anda diterima di <strong>{acceptedCount} unit</strong>. Pilih satu unit tempat Anda akan bekerja.</>
-            : acceptedCount ? 'Satu unit menerima lamaran Anda. Konfirmasikan unit tersebut untuk mencatat pilihan Anda.'
+            : acceptedCount ? 'Hanya satu unit yang menerima lamaran Anda. Penerimaan dikonfirmasi otomatis; Anda tidak perlu memilih.'
               : allRejected ? 'Terima kasih sudah mengikuti seleksi. Rincian hasil dan catatan tersedia di Lamaran Saya.'
                 : 'Periksa status tiap unit dan catatan tim seleksi di Lamaran Saya.'}</p>
-        {acceptedCount > 0 && !batch.chosen && (
+        {acceptedCount > 1 && !batch.chosen && (
           <div className="application-result-next-step">
-            <button className="apply-button" onClick={onChoose} type="button">{acceptedCount > 1 ? 'Pilih unit kerja' : 'Konfirmasi unit kerja'} <ArrowRight aria-hidden="true" size={17} /></button>
+            <button className="apply-button" onClick={onChoose} type="button">Pilih unit kerja <ArrowRight aria-hidden="true" size={17} /></button>
             <span className="application-result-deadline">
               <CalendarDays aria-hidden="true" size={15} /> Pilih hingga <time dateTime={batch.end}>{formatBatchDate(batch.end)}</time>
             </span>

@@ -66,22 +66,22 @@ export function ApplicationReview({
   const reviewHistory = application.review_history ?? []
   const otherApplications = application.other_applications ?? []
   const selectedApplication = application.chosen_at ? application : otherApplications.find((entry) => entry.chosen_at)
-  const hasAcceptance = application.status === 'accepted' || otherApplications.some((entry) => entry.status === 'accepted')
+  const acceptedUnitCount = Number(application.status === 'accepted')
+    + otherApplications.filter((entry) => entry.status === 'accepted').length
   const selectionLabel = selectedApplication
     ? (application.chosen_at ? 'Memilih unit ini' : 'Memilih unit lain')
-    : (hasAcceptance ? 'Belum mengonfirmasi pilihan' : 'Belum ada unit yang menerima')
+    : (acceptedUnitCount === 1
+      ? 'Diterima otomatis'
+      : acceptedUnitCount > 1 ? 'Belum mengonfirmasi pilihan' : 'Belum ada unit yang menerima')
   const selectionDescription = selectedApplication
     ? (selectedApplication === application
       ? 'Pelamar telah menetapkan unit ini sebagai pilihan akhirnya.'
       : 'Pelamar telah menetapkan unit lain sebagai pilihan akhir.')
-    : (hasAcceptance
+    : (acceptedUnitCount === 1
+      ? 'Hanya satu unit yang menerima pelamar, jadi pilihan dikonfirmasi otomatis.'
+      : acceptedUnitCount > 1
       ? 'Pelamar sudah menerima tawaran, tetapi belum menetapkan pilihan akhir.'
       : 'Pilihan akhir belum dapat ditetapkan sebelum ada unit yang menerima.')
-  const decision = reviewHistory.findLast((event) => event.kind === 'status' && event.new_status === application.status)
-  const decisionTime = decision?.created_at || (application.status === 'submitted' ? application.created_at : null)
-  const decisionMetaLabel = decision?.author_name
-    ? `Diperbarui oleh ${decision.author_name}`
-    : decision ? 'Status diperbarui' : 'Lamaran masuk'
   const statusChanged = status !== application.status
   const submittedAtLabel = formatApplicationTime(application.created_at)
   const viewingDetail = activeTab === 'detail'
@@ -187,21 +187,20 @@ export function ApplicationReview({
               <dt><ClipboardCheck aria-hidden="true" size={17} /> Keputusan unit</dt>
               <dd><span className={`status-pill status-${application.status}`}>{statusName(application.status)}</span></dd>
               <dd className="application-review-outcome-description">{statusDescriptions[application.status] || 'Status terbaru yang tercatat untuk lamaran ini.'}</dd>
-              {decisionTime && (
-                <dd className="application-review-outcome-meta">
-                  <span>{decisionMetaLabel}</span>
-                  <time dateTime={decisionTime}>{formatApplicationTime(decisionTime)}</time>
-                </dd>
-              )}
             </div>
             <div className="application-review-outcome-choice">
               <dt><UserRound aria-hidden="true" size={17} /> Pilihan pelamar</dt>
               <dd className="application-review-outcome-state">{selectionLabel}</dd>
+              {acceptedUnitCount > 0 && (
+                <dd className="application-review-acceptance-count">
+                  <Check aria-hidden="true" size={14} />
+                  Diterima di {acceptedUnitCount} unit
+                </dd>
+              )}
               <dd className="application-review-outcome-description">{selectionDescription}</dd>
-              {selectedApplication && (
+              {selectedApplication && selectedApplication !== application && (
                 <dd className="application-review-outcome-meta">
-                  {selectedApplication !== application && <span>{selectedApplication.target_label}</span>}
-                  <time dateTime={selectedApplication.chosen_at}>{formatApplicationTime(selectedApplication.chosen_at)}</time>
+                  Unit pilihan akhir: {selectedApplication.target_label}
                 </dd>
               )}
             </div>

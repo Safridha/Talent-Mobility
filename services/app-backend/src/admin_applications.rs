@@ -396,10 +396,28 @@ pub(super) async fn admin_set_application_status(
         }
     }
     let scope_filter = "($2 IN ('super_admin', 'admin') OR ($2 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $3) OR ($2 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $4))";
-    let current = sqlx::query_as::<_, (i64, i64, String)>(
-        &format!("SELECT applications.id, applications.applicant_id, applications.status FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.public_id = $1 AND {scope_filter} FOR UPDATE OF applications"),
+    let target = sqlx::query_as::<_, (i64, i64)>(
+        &format!("SELECT applications.id, applications.applicant_id FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.public_id = $1 AND {scope_filter}"),
     )
     .bind(&public_id)
+    .bind(&admin.admin_role)
+    .bind(admin.division_id)
+    .bind(admin.department_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(internal_error)?;
+    let Some((target_application_id, target_applicant_id)) = target else {
+        return Err(ApiError::NotFound("Lamaran tidak ditemukan."));
+    };
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(target_applicant_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(internal_error)?;
+    let current = sqlx::query_as::<_, (i64, i64, String)>(
+        &format!("SELECT applications.id, applications.applicant_id, applications.status FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.id = $1 AND {scope_filter} FOR UPDATE OF applications"),
+    )
+    .bind(target_application_id)
     .bind(&admin.admin_role)
     .bind(admin.division_id)
     .bind(admin.department_id)
