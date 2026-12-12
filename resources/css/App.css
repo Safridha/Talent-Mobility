@@ -790,13 +790,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .application-review-content:focus-visible { outline: 2px solid var(--c-2563eb); outline-offset: -2px; }
 .application-review-content > * { flex: 0 0 auto; }
 .application-review-outcomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; margin: 0; }
-.application-review-outcomes > div { min-inline-size: 0; padding: 13px 15px; border: 1px solid var(--c-e2e8f0); border-radius: 13px; background: var(--c-ffffff); overflow-wrap: anywhere; }
+.application-review-outcomes > div { display: grid; align-content: start; min-inline-size: 0; padding: 15px; border: 1px solid var(--c-e2e8f0); border-radius: 13px; background: var(--c-ffffff); overflow-wrap: anywhere; }
 .application-review-outcomes > .application-review-outcome-choice { border-color: var(--c-bfdbfe); background: var(--c-eff6ff); }
-.application-review-outcomes dt { display: flex; align-items: center; gap: 7px; margin-block-end: 7px; color: var(--c-334155); font-size: 12px; font-weight: 700; }
+.application-review-outcomes dt { display: flex; align-items: center; gap: 7px; margin-block-end: 9px; color: var(--c-334155); font-size: 12px; font-weight: 700; }
 .application-review-outcome-choice dt { color: var(--c-1d4ed8); }
 .application-review-outcomes dd { margin: 0; }
 .application-review-outcome-state { color: var(--c-172033); font-size: 14px; font-weight: 700; }
-.application-review-outcomes .application-review-outcome-meta { display: grid; gap: 2px; margin-block-start: 5px; color: var(--c-475569); font-size: 12px; line-height: 1.45; }
+.application-review-outcomes .application-review-outcome-description { margin-block-start: 8px; color: var(--c-475569); font-size: 12px; line-height: 1.55; }
+.application-review-outcomes .application-review-outcome-meta { display: grid; gap: 3px; margin-block-start: 11px; padding-block-start: 9px; border-block-start: 1px solid var(--c-e2e8f0); color: var(--c-475569); font-size: 12px; line-height: 1.45; }
 .application-review-section { min-width: 0; border: 1px solid var(--c-e2e8f0); border-radius: 13px; background: var(--c-ffffff); }
 .application-review-section-toggle {
   display: flex;

@@ -1012,23 +1012,85 @@ mod tests {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        for id in &ids {
-            let Json(change) = admin_set_application_status(
+        let mut retry_headers = admin_headers.clone();
+        retry_headers.insert("idempotency-key", "status-retry-key-001".parse().unwrap());
+        let (first_headers, Json(first_change)) = admin_set_application_status(
+            State(state.clone()),
+            retry_headers.clone(),
+            Path(ids[0].clone()),
+            Json(ApplicationStatusRequest {
+                status: "accepted".to_owned(),
+                reason: None,
+                expected_status: Some("interview".to_owned()),
+            }),
+        )
+        .await
+        .unwrap();
+        let (replay_headers, Json(replayed_change)) = admin_set_application_status(
+            State(state.clone()),
+            retry_headers,
+            Path(ids[0].clone()),
+            Json(ApplicationStatusRequest {
+                status: "accepted".to_owned(),
+                reason: None,
+                expected_status: Some("interview".to_owned()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(replay_headers.get("idempotent-replayed").unwrap(), "true");
+        assert_eq!(first_change["event"]["id"], replayed_change["event"]["id"]);
+        assert!(first_headers.get("idempotent-replayed").is_none());
+        let first_event_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM application_status_notifications WHERE application_id = (SELECT id FROM applications WHERE public_id = $1)",
+        )
+        .bind(&ids[0])
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(first_event_count, 1);
+
+        let mut first_race_headers = admin_headers.clone();
+        first_race_headers.insert("idempotency-key", "status-race-key-001".parse().unwrap());
+        let mut second_race_headers = admin_headers.clone();
+        second_race_headers.insert("idempotency-key", "status-race-key-002".parse().unwrap());
+        let (first_race, second_race) = tokio::join!(
+            admin_set_application_status(
                 State(state.clone()),
-                admin_headers.clone(),
-                Path(id.clone()),
+                first_race_headers,
+                Path(ids[1].clone()),
+                Json(ApplicationStatusRequest {
+                    status: "accepted".to_owned(),
+                    reason: None,
+                    expected_status: Some("interview".to_owned()),
+                }),
+            ),
+            admin_set_application_status(
+                State(state.clone()),
+                second_race_headers,
+                Path(ids[1].clone()),
                 Json(ApplicationStatusRequest {
                     status: "accepted".to_owned(),
                     reason: None,
                     expected_status: Some("interview".to_owned()),
                 }),
             )
-            .await
-            .unwrap();
-            assert_eq!(change["event"]["kind"], "status");
+        );
+        match (first_race, second_race) {
+            (Ok(_), Err(ApiError::Conflict(_))) | (Err(ApiError::Conflict(_)), Ok(_)) => {}
+            _ => panic!("Exactly one competing status update should succeed."),
         }
+        let second_event_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM application_status_notifications WHERE application_id = (SELECT id FROM applications WHERE public_id = $1)",
+        )
+        .bind(&ids[1])
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(second_event_count, 1);
+
         let link = "Jadwal: https://example.test/briefing";
-        let Json(comment) = admin_set_application_status(
+        let (_, Json(comment)) = admin_set_application_status(
             State(state.clone()),
             admin_headers.clone(),
             Path(ids[0].clone()),

@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowRight, Building2, CalendarDays, Check, ChevronRight, ClipboardCheck, Download, Eye, FileText, History, Mail, MapPin, MessageSquareText, Save, UserRound, X } from 'lucide-react'
 import { apiDownload } from '../../api'
 import ModalBackdrop from '../../components/ModalBackdrop'
@@ -16,6 +16,13 @@ const DOCUMENT_TYPE_LABELS = {
 }
 
 const statusName = (status) => applicationStatusOptions.find((option) => option.value === status)?.label || status
+const statusDescriptions = {
+  submitted: 'Lamaran sudah masuk dan menunggu peninjauan dari unit.',
+  screening: 'Unit sedang menilai berkas dan kesesuaian kualifikasi. Status seleksi terlihat oleh pelamar.',
+  interview: 'Pelamar berada pada tahap wawancara. Status proses terlihat oleh pelamar.',
+  accepted: 'Keputusan final ditampilkan serentak kepada pelamar sesuai periode pengumuman batch.',
+  rejected: 'Keputusan final ditampilkan serentak kepada pelamar sesuai periode pengumuman batch.',
+}
 const REVIEW_TABS = [{ id: 'detail', label: 'Detail' }, { id: 'history', label: 'Riwayat' }]
 
 function formatFileSize(bytes) {
@@ -47,6 +54,7 @@ export function ApplicationReview({
   canDownloadDocuments = true,
 }) {
   const [status, setStatus] = useState(application.status)
+  const statusBaseRef = useRef(application.status)
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [downloadingDocumentId, setDownloadingDocumentId] = useState(null)
@@ -62,10 +70,26 @@ export function ApplicationReview({
   const selectionLabel = selectedApplication
     ? (application.chosen_at ? 'Memilih unit ini' : 'Memilih unit lain')
     : (hasAcceptance ? 'Belum mengonfirmasi pilihan' : 'Belum ada unit yang menerima')
+  const selectionDescription = selectedApplication
+    ? (selectedApplication === application
+      ? 'Pelamar telah menetapkan unit ini sebagai pilihan akhirnya.'
+      : 'Pelamar telah menetapkan unit lain sebagai pilihan akhir.')
+    : (hasAcceptance
+      ? 'Pelamar sudah menerima tawaran, tetapi belum menetapkan pilihan akhir.'
+      : 'Pilihan akhir belum dapat ditetapkan sebelum ada unit yang menerima.')
   const decision = reviewHistory.findLast((event) => event.kind === 'status' && event.new_status === application.status)
+  const decisionTime = decision?.created_at || (application.status === 'submitted' ? application.created_at : null)
+  const decisionMetaLabel = decision?.author_name
+    ? `Diperbarui oleh ${decision.author_name}`
+    : decision ? 'Status diperbarui' : 'Lamaran masuk'
   const statusChanged = status !== application.status
   const submittedAtLabel = formatApplicationTime(application.created_at)
   const viewingDetail = activeTab === 'detail'
+
+  useEffect(() => {
+    setStatus((current) => current === statusBaseRef.current ? application.status : current)
+    statusBaseRef.current = application.status
+  }, [application.status])
 
   function handleTabKeys(event) {
     const otherTab = viewingDetail ? 'history' : 'detail'
@@ -160,13 +184,20 @@ export function ApplicationReview({
         <div aria-labelledby={`${tabsId}-detail-tab`} className="application-review-content" hidden={!viewingDetail} role="tabpanel">
           <dl className="application-review-outcomes">
             <div>
-              <dt><ClipboardCheck aria-hidden="true" size={17} /> Keputusan admin/unit</dt>
+              <dt><ClipboardCheck aria-hidden="true" size={17} /> Keputusan unit</dt>
               <dd><span className={`status-pill status-${application.status}`}>{statusName(application.status)}</span></dd>
-              {decision?.author_name && <dd className="application-review-outcome-meta">Diputuskan oleh {decision.author_name}</dd>}
+              <dd className="application-review-outcome-description">{statusDescriptions[application.status] || 'Status terbaru yang tercatat untuk lamaran ini.'}</dd>
+              {decisionTime && (
+                <dd className="application-review-outcome-meta">
+                  <span>{decisionMetaLabel}</span>
+                  <time dateTime={decisionTime}>{formatApplicationTime(decisionTime)}</time>
+                </dd>
+              )}
             </div>
             <div className="application-review-outcome-choice">
               <dt><UserRound aria-hidden="true" size={17} /> Pilihan pelamar</dt>
               <dd className="application-review-outcome-state">{selectionLabel}</dd>
+              <dd className="application-review-outcome-description">{selectionDescription}</dd>
               {selectedApplication && (
                 <dd className="application-review-outcome-meta">
                   {selectedApplication !== application && <span>{selectedApplication.target_label}</span>}

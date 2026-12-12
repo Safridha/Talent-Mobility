@@ -95,13 +95,13 @@ export default function JobCatalog({ session, onLogin, onLogout, onProfileUpdate
     queryKey: queryKeys.applicantApplications,
     queryFn: () => apiRequest('/applications'),
     enabled: isAuthenticated,
-    refetchInterval: 15_000,
+    refetchInterval: 10_000,
   })
   const notificationsQuery = useQuery({
     queryKey: queryKeys.applicantNotifications,
     queryFn: () => apiRequest('/notifications'),
     enabled: isAuthenticated,
-    refetchInterval: 15_000,
+    refetchInterval: 10_000,
   })
   const currentUserApplications = applicationsQuery.data?.data ?? []
   // The server counts every submitted application (any status) against the admin-set limit.

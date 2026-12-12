@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Bell, Building2, CalendarDays, CalendarRange, Check, CheckCheck, CheckCircle2, Clock, Database, Eye, FileText, Inbox, Layers, LayoutGrid, MessageSquare, Palette, Search, ShieldCheck, Users, X, XCircle } from 'lucide-react'
 import { apiDownload, apiRequest } from '../../api'
@@ -95,6 +95,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
   // null = not chosen yet: show the batch that is running now (or every batch when none is).
   const [applicationBatchChoice, setApplicationBatchChoice] = useState(null)
   const [selectedApplication, setSelectedApplication] = useState(null)
+  const statusRequestKey = useRef(null)
   const [downloadingApplicationId, setDownloadingApplicationId] = useState(null)
   const [exportingApplicationId, setExportingApplicationId] = useState(null)
   const [logoutError, setLogoutError] = useState('')
@@ -125,12 +126,20 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
   const dashboardQuery = useQuery({
     queryKey: [...queryKeys.adminDashboard, dashboardBatchFilter],
     queryFn: () => apiRequest(dashboardBatchFilter ? `/admin/dashboard?batch_id=${encodeURIComponent(dashboardBatchFilter)}` : '/admin/dashboard'),
-    enabled: canViewApplications,
+    enabled: canViewApplications && activeView === 'dashboard',
+    refetchInterval: 10_000,
   })
   const applicationsQuery = useQuery({
     queryKey: queryKeys.adminApplications,
     queryFn: () => apiRequest('/admin/applications'),
-    enabled: canViewApplications,
+    enabled: canViewApplications && activeView === 'applications',
+    refetchInterval: 10_000,
+  })
+  const applicationDetailQuery = useQuery({
+    queryKey: [...queryKeys.adminApplications, 'detail', selectedApplication?.id],
+    queryFn: () => apiRequest(`/admin/applications/${selectedApplication.id}`),
+    enabled: Boolean(selectedApplication),
+    refetchInterval: 10_000,
   })
   const organizationQuery = useQuery({
     queryKey: queryKeys.adminOrganization,
@@ -140,9 +149,12 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
   const adminNotificationsQuery = useQuery({
     queryKey: queryKeys.adminNotifications,
     queryFn: () => apiRequest('/admin/notifications'),
-    refetchInterval: 30000,
+    refetchInterval: 10_000,
     enabled: canViewApplications,
   })
+  const reviewApplication = applicationDetailQuery.data?.id === selectedApplication?.id
+    ? applicationDetailQuery.data
+    : selectedApplication
   const metrics = dashboardQuery.data
   const applications = applicationsQuery.data?.data ?? []
   const organization = organizationQuery.data ?? { divisions: [], departments: [], bureaus: [] }
@@ -155,6 +167,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
     adminSessionQuery,
     dashboardQuery,
     ...(canViewApplications ? [applicationsQuery, adminNotificationsQuery] : []),
+    ...(selectedApplication ? [applicationDetailQuery] : []),
     ...(canViewOrganizationOptions ? [organizationQuery] : []),
   ]
     .find((query) => query.error)?.error?.message ?? ''
@@ -171,6 +184,10 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
     setError('')
     try {
       const application = await apiRequest(`/admin/applications/${applicationId}`)
+      queryClient.setQueryData(
+        [...queryKeys.adminApplications, 'detail', application.id],
+        application,
+      )
       setSelectedApplication(application)
     } catch (requestError) {
       setError(requestError.message)
@@ -293,21 +310,39 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
   }
 
   async function saveApplicationStatus(status, reason) {
-    const { id } = selectedApplication
+    const application = reviewApplication
+    const { id } = application
+    const requestBody = { status, reason, expected_status: application.status }
+    const signature = JSON.stringify([id, requestBody.status, requestBody.reason, requestBody.expected_status])
+    if (statusRequestKey.current?.signature !== signature) {
+      statusRequestKey.current = { signature, key: crypto.randomUUID() }
+    }
     setIsSavingStatus(true)
     try {
       const result = await apiRequest(`/admin/applications/${id}/status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, reason, expected_status: selectedApplication.status }),
+        body: JSON.stringify(requestBody),
+        headers: { 'Idempotency-Key': statusRequestKey.current.key },
       })
-      setSelectedApplication((current) => current?.id === id ? {
-        ...current,
-        status: result.status,
-        review_history: result.event ? [...(current.review_history ?? []), result.event] : current.review_history,
-      } : current)
+      const updateApplication = (current) => {
+        if (current?.id !== id) return current
+        const history = current.review_history ?? []
+        const hasEvent = result.event && history.some((event) => event.id === result.event.id)
+        return {
+          ...current,
+          status: result.status,
+          review_history: result.event && !hasEvent ? [...history, result.event] : history,
+        }
+      }
+      setSelectedApplication(updateApplication)
+      queryClient.setQueryData(
+        [...queryKeys.adminApplications, 'detail', id],
+        (current) => updateApplication(current ?? selectedApplication),
+      )
+      statusRequestKey.current = null
       setNotice(result.message)
       setError('')
-      refresh()
+      await refresh()
     } finally {
       setIsSavingStatus(false)
     }
@@ -812,7 +847,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
       <SuccessPopup message={notice} onClose={setNotice} />
       {selectedApplication && (
         <ApplicationReview
-          application={selectedApplication}
+          application={reviewApplication}
           canChangeStatus={canChangeApplicationStatus}
           canDownloadDocuments={canDownloadApplicationDocuments}
           isSaving={isSavingStatus}

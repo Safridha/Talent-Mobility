@@ -362,7 +362,7 @@ pub(super) async fn admin_set_application_status(
     headers: HeaderMap,
     Path(public_id): Path<String>,
     Json(request): Json<ApplicationStatusRequest>,
-) -> Result<Json<serde_json::Value>, ApiError> {
+) -> Result<(HeaderMap, Json<serde_json::Value>), ApiError> {
     let admin = authorized_admin_context(&state.pool, &headers).await?;
     admin.require_permission(APPLICATIONS_CHANGE_STATUS)?;
     let status = request.status.trim().to_ascii_lowercase();
@@ -372,7 +372,29 @@ pub(super) async fn admin_set_application_status(
     ) {
         return Err(ApiError::BadRequest("Status lamaran tidak valid."));
     }
+    let idempotency_key = read_idempotency_key(&headers)?;
+    let idempotency_scope = format!("admin-application-status:{}", admin.id);
+    let expected_status = request
+        .expected_status
+        .as_deref()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let reason_for_fingerprint = request.reason.as_deref().unwrap_or("").trim();
+    let fingerprint = request_fingerprint(&[
+        public_id.as_bytes(),
+        status.as_bytes(),
+        expected_status.as_bytes(),
+        reason_for_fingerprint.as_bytes(),
+    ]);
     let mut transaction = state.pool.begin().await.map_err(internal_error)?;
+    if let Some(key) = &idempotency_key {
+        if let Claim::Replay(response) =
+            claim_idempotency_key(&mut transaction, &idempotency_scope, key, &fingerprint).await?
+        {
+            return Ok((replayed_headers(), Json(response)));
+        }
+    }
     let scope_filter = "($2 IN ('super_admin', 'admin') OR ($2 = 'division_head' AND COALESCE(target_job.division_id, target_division.id) = $3) OR ($2 = 'department_head' AND COALESCE(target_job.department_id, applications.target_department_id) = $4))";
     let current = sqlx::query_as::<_, (i64, i64, String)>(
         &format!("SELECT applications.id, applications.applicant_id, applications.status FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.public_id = $1 AND {scope_filter} FOR UPDATE OF applications"),
@@ -435,6 +457,14 @@ pub(super) async fn admin_set_application_status(
     } else {
         None
     };
+    let response = json!({
+        "message": if status_changed { "Status lamaran berhasil diperbarui." } else { "Komentar berhasil disimpan." },
+        "status": status,
+        "event": event,
+    });
+    if let Some(key) = &idempotency_key {
+        complete_idempotency_key(&mut transaction, &idempotency_scope, key, &response).await?;
+    }
     transaction.commit().await.map_err(internal_error)?;
     if saved_event {
         if matches!(status.as_str(), "accepted" | "rejected") {
@@ -453,9 +483,7 @@ pub(super) async fn admin_set_application_status(
             );
         }
     }
-    Ok(Json(
-        json!({ "message": if status_changed { "Status lamaran berhasil diperbarui." } else { "Komentar berhasil disimpan." }, "status": status, "event": event }),
-    ))
+    Ok((HeaderMap::new(), Json(response)))
 }
 
 pub(super) fn is_valid_application_status_transition(
