@@ -23,6 +23,8 @@ const entityLabels = {
   employee: 'Direktori karyawan',
   application_limit: 'Batas lamaran',
   application_batch: 'Batch periode',
+  email_blast: 'Pengaturan Blast gmail',
+  email_campaign: 'Blast email',
 }
 
 export function AdminAuditLog() {

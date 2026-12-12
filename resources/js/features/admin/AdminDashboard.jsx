@@ -21,6 +21,7 @@ import VacancyUnitManager from './VacancyUnitManager'
 import MasterDataManager from './MasterDataManager'
 import BatchManager from './BatchManager'
 import ThemeManager from './ThemeManager'
+import EmailBlastManager from './EmailBlastManager'
 import { AdminDashboardSkeleton, AdminTableSkeleton, NotificationListSkeleton } from '../../components/Skeletons'
 import { AccountManager } from './AccountManagers'
 import { ApplicationReview } from './ApplicationReview'
@@ -43,6 +44,7 @@ const ADMIN_VIEW_PRESENTATION = {
   batches: { label: 'Batch Periode', shortLabel: 'Batch', icon: CalendarRange },
   audit: { label: 'Riwayat Audit', shortLabel: 'Audit', icon: ShieldCheck },
   theme: { label: 'Tema', shortLabel: 'Tema', icon: Palette },
+  emailBlast: { label: 'Blast gmail', shortLabel: 'Blast', icon: Inbox },
 }
 // Excel gets every column; the PDF folds them into a few readable ones (name + NIP + email, etc.).
 
@@ -395,6 +397,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
       batches: isSuperAdmin,
       audit: isSuperAdmin,
       theme: isSuperAdmin,
+      emailBlast: isSuperAdmin,
     }
     return Object.keys(ADMIN_VIEW_ROUTES).filter((view) => access[view])
   }, [canManageApplicantAccounts, canViewApplications, isSuperAdmin])
@@ -838,6 +841,7 @@ export default function AdminDashboard({ session, onLogout, onProfileUpdated }) 
         )}
         {activeView === 'batches' && isSuperAdmin && <BatchManager />}
         {activeView === 'theme' && isSuperAdmin && <ThemeManager />}
+        {activeView === 'emailBlast' && isSuperAdmin && <EmailBlastManager />}
         </>}
               </div>
             </div>

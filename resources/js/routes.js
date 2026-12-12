@@ -8,6 +8,7 @@ export const ADMIN_VIEW_ROUTES = {
   batches: 'batch-periode',
   audit: 'audit-log',
   theme: 'tema',
+  emailBlast: 'blast-gmail',
 }
 
 export const LEGACY_ADMIN_ROUTE_ALIASES = {

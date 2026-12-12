@@ -70,6 +70,10 @@ services:
       VAPID_PUBLIC_KEY: "${VAPID_PUBLIC_KEY:-}"
       VAPID_PRIVATE_KEY: "${VAPID_PRIVATE_KEY:-}"
       VAPID_SUBJECT: "${VAPID_SUBJECT:-}"
+      RESEND_ENABLED: "${RESEND_ENABLED:-false}"
+      RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      RESEND_FROM_EMAIL: "${RESEND_FROM_EMAIL:-}"
+      RESEND_REPLY_TO: "${RESEND_REPLY_TO:-}"
       # Dokumen dan foto unggahan disimpan sebagai file di volume app-storage (backup: restic, lihat D:\backups\README.md).
       FILE_STORAGE_DIR: /app/storage
       # true = unggahan baru juga disalin ke database (jaring pengaman rollback). Set false setelah

@@ -41,6 +41,7 @@ mod admin_permissions;
 mod applications;
 mod auth;
 mod batches;
+mod email_blast;
 mod file_maintenance;
 mod file_store;
 mod files_cli;
@@ -885,6 +886,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     file_maintenance::spawn_background_workers(pool.clone(), files.clone());
     load_default_applicant_password()?;
     seed_admin(&pool).await?;
+    email_blast::spawn_worker(pool.clone());
     {
         let pool = pool.clone();
         let push_service = push_service.clone();
@@ -907,6 +909,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let app = Router::new()
+        .route(
+            "/api/admin/email-blast/settings",
+            get(email_blast::get_settings).put(email_blast::save_settings),
+        )
+        .route(
+            "/api/admin/email-blast/recipients",
+            get(email_blast::recipients),
+        )
+        .route(
+            "/api/admin/email-blast/campaigns",
+            post(email_blast::create_campaign),
+        )
+        .route(
+            "/api/admin/email-blast/campaigns/{id}",
+            delete(email_blast::cancel_campaign),
+        )
+        .route("/api/admin/email-blast/history", get(email_blast::history))
         .route("/api/login", post(login))
         .route("/api/session", get(current_session))
         .route("/api/app-updates", get(app_updates_stream))

@@ -115,7 +115,7 @@ fn validate_application_limit(value: i32) -> Result<i32, ApiError> {
     }
 }
 
-fn parse_date(value: &str) -> Result<String, ApiError> {
+pub(super) fn parse_date(value: &str) -> Result<String, ApiError> {
     const INVALID: ApiError =
         ApiError::BadRequest("Tanggal harus berformat TTTT-BB-HH yang valid.");
     let value = value.trim();

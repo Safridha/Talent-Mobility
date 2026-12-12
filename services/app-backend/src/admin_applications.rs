@@ -475,6 +475,26 @@ pub(super) async fn admin_set_application_status(
     } else {
         None
     };
+    if status_changed {
+        if let Some(event) = &event {
+            let target: String = sqlx::query_scalar(&format!(
+                "SELECT {} FROM applications {APPLICATION_TARGET_JOINS} WHERE applications.id = $1",
+                application_target_label_sql()
+            ))
+            .bind(application_id)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(internal_error)?;
+            email_blast::enqueue_status(
+                &mut transaction,
+                event,
+                application_id,
+                applicant_id,
+                &target,
+            )
+            .await?;
+        }
+    }
     let response = json!({
         "message": if status_changed { "Status lamaran berhasil diperbarui." } else { "Komentar berhasil disimpan." },
         "status": status,
