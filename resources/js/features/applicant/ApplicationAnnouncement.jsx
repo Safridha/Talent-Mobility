@@ -31,7 +31,10 @@ export function AnnouncementResults({ batch, onChoose, onView }) {
   const acceptedCount = batch.accepted.length
   const allRejected = batch.applications.every((application) => application.status === 'rejected')
   const Icon = acceptedCount ? BadgeCheck : allRejected ? FileX : Clock3
-  const title = acceptedCount ? 'Selamat, Anda diterima!' : allRejected ? 'Mohon maaf, lamaran Anda belum dapat kami lanjutkan' : 'Hasil seleksi sedang diproses'
+  const acceptedApplication = batch.chosen || (acceptedCount === 1 ? batch.accepted[0] : null)
+  const title = acceptedApplication
+    ? `Selamat, Anda diterima di ${applicationUnitLabel(acceptedApplication)}!`
+    : acceptedCount ? 'Selamat, Anda diterima!' : allRejected ? 'Mohon maaf, lamaran Anda belum dapat kami lanjutkan' : 'Hasil seleksi sedang diproses'
   const resultClass = acceptedCount ? 'is-accepted' : allRejected ? 'is-rejected' : ''
   return (
     <section aria-labelledby="announcement-title" className={`application-result-panel ${resultClass}`}>
